@@ -25,12 +25,12 @@
 </dl>
 <dl class="panel run-summary"><div><dt>发起人</dt><dd>{{$batch.PreviewBy}}</dd></div><div><dt>选定实例</dt><dd>{{len $batch.Items}}</dd></div>
   <div><dt>跳过实例</dt><dd>{{len $batch.Skipped}}</dd></div><div><dt>执行时间 UTC</dt><dd>{{optionalDate $batch.ApplyAt}}</dd></div></dl>
-<section class="panel"><div class="panel-head"><h2>迁移明细</h2></div><div class="table-wrap"><table>
-  <thead><tr><th>实例</th><th>原等待点</th><th>目标等待点</th><th>状态</th><th>跳过原因</th></tr></thead>
+<section class="panel"><div class="panel-head"><h2>迁移明细</h2></div><div class="table-wrap"><table class="migration-items">
+  <thead><tr><th>实例</th><th>原等待点</th><th>目标等待点</th><th>迁移结果</th></tr></thead>
   <tbody>{{range $batch.Items}}<tr data-migration-run="{{.Run}}"><td>{{if .OldWait}}<a href="/process-instances/{{.Run}}">#{{.Run}}</a>{{else}}#{{.Run}}{{end}}</td>
     <td>{{if .OldStep}}{{.OldStep}}{{with .OldWait}} · #{{.}}{{end}}{{else}}—{{end}}</td>
     <td>{{if .NewStep}}{{.NewStep}}{{with .NewWait}} · #{{.}}{{end}}{{else}}—{{end}}</td>
-    <td><span class="status {{.State}}">{{if eq .State "ready"}}可迁移{{else if eq .State "migrated"}}已迁移{{else if eq .State "skipped"}}已跳过{{else}}{{.State}}{{end}}</span></td>
-    <td>{{if eq .Reason "unavailable"}}实例不在原版本的可迁移等待状态{{else if eq .Reason "state_changed"}}实例状态已变化{{else if eq .Reason "missing_mapping"}}未配置等待点映射{{else if eq .Reason "incompatible_wait"}}目标等待点不兼容{{else if .Reason}}{{.Reason}}{{else}}—{{end}}</td></tr>{{end}}</tbody>
+    <td><span class="status {{.State}}">{{if eq .State "ready"}}可迁移{{else if eq .State "migrated"}}已迁移{{else if eq .State "skipped"}}已跳过{{else}}{{.State}}{{end}}</span>
+    {{if .Reason}}<small class="subcell">{{if eq .Reason "unavailable"}}实例不在原版本的可迁移等待状态{{else if eq .Reason "state_changed"}}实例状态已变化{{else if eq .Reason "missing_mapping"}}未配置等待点映射{{else if eq .Reason "incompatible_wait"}}目标等待点不兼容{{else}}{{.Reason}}{{end}}</small>{{end}}</td></tr>{{end}}</tbody>
 </table></div></section>
 {{end}}

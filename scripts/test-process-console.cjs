@@ -330,6 +330,7 @@ async function checkProcessMigration(page) {
   assert.equal(await row(stale).getByText('实例状态已变化', {exact: true}).count(), 1)
   assert.equal(await apply.count(), 0)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.equal(await page.locator('.migration-items').evaluate(node => node.parentElement.scrollWidth <= node.parentElement.clientWidth), true)
   await capture(page, 'process-migration-applied-390')
   await tabTo(page, row(waiting).getByRole('link'), 'Enter')
   await page.waitForURL(`**/process-instances/${waiting}`)
