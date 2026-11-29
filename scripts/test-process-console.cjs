@@ -318,6 +318,15 @@ async function main() {
     assert.equal(forbidden.status(), 404)
     await viewer.goto('/processes')
     assert.equal(await viewer.getByRole('link', { name: 'browser-race', exact: true }).count(), 0)
+    if (process.env.V3_QA_DIR && process.env.WORKFLOW_QA_EVIDENCE) {
+      const {checkWorkbench} = require(join(process.env.V3_QA_DIR, 'workbench-qa.cjs'))
+      const target = new URL('/process-designer', config.origin).href
+      await checkWorkbench(chromium, browser, {
+        project: 'workflow-runtime', target, executablePath: config.chrome,
+        output: process.env.WORKFLOW_QA_EVIDENCE, storageState: await operator.context().storageState(),
+        content: 'main', coldSelector: 'main h1', control: '#process-source',
+      })
+    }
     process.stdout.write(JSON.stringify({ browser: browser.version(), designer, a2_http: 422, scope_http: 404, signal, compensation, records }) + '\n')
   } finally {
     await browser.close()
