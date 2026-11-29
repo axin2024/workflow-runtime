@@ -42,6 +42,7 @@ type page struct {
 	ScheduleEdit    *scheduleForm
 	Backfills       []store.BackfillSummary
 	Batch           *store.BackfillBatch
+	BackfillCounts  backfillCounts
 	BackfillDraft   *backfillForm
 	Selected        []int
 	Capacity        *capacityPage

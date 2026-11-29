@@ -13,6 +13,12 @@ import (
 
 type backfillForm struct{ Revision, From, Through, Inputs string }
 
+type backfillCounts struct {
+	Available         int
+	AlreadyRegistered int
+	Reused            int
+}
+
 func (s server) backfills(w http.ResponseWriter, r *http.Request, auth session) {
 	data := page{Title: "历史补跑", Section: "backfills", Auth: auth}
 	var before int64
@@ -110,7 +116,18 @@ func (s server) backfillPage(w http.ResponseWriter, r *http.Request, auth sessio
 		s.readError(w, r, err)
 		return page{}, false
 	}
-	return page{Title: fmt.Sprintf("补跑批次 #%d", id), Section: "backfill", Auth: auth, Batch: &batch}, true
+	var counts backfillCounts
+	for _, item := range batch.Items {
+		switch item.State {
+		case "available":
+			counts.Available++
+		case "already_registered":
+			counts.AlreadyRegistered++
+		case "reused":
+			counts.Reused++
+		}
+	}
+	return page{Title: fmt.Sprintf("补跑批次 #%d", id), Section: "backfill", Auth: auth, Batch: &batch, BackfillCounts: counts}, true
 }
 
 func (s server) backfillAction(w http.ResponseWriter, r *http.Request, auth session) {

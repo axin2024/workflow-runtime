@@ -134,6 +134,10 @@ tbody tr:hover { background: #fbfbff; }
 [data-graph-ref]:target { background: #fff4df; }
 .run-summary, .inline-metadata { display: flex; gap: .7rem 1.15rem; flex-wrap: wrap; }
 .run-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); padding: 13px 18px; }
+.backfill-summary { position: sticky; top: 0; z-index: 1; }
+@media (max-width: 465px) {
+  .backfill-summary { grid-template-columns: max-content minmax(0,1fr); column-gap: .8rem; }
+}
 .run-summary div, .inline-metadata div { min-width: 0; }
 dt { font-size: .77rem; color: var(--muted); }
 dd { margin: .25rem 0 0; overflow-wrap: anywhere; }

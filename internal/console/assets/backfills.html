@@ -19,7 +19,12 @@
       {{if and .Auth.CanOperate (eq $batch.State "confirmed")}}<form method="post" action="/backfills/{{$batch.ID}}/resume">
         <input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><button class="primary" type="submit">继续登记</button></form>{{end}}</div>
   </header>
-  <dl class="panel run-summary"><div><dt>业务时区</dt><dd>{{$batch.Timezone}}</dd></div>
+  <dl class="panel run-summary backfill-summary" aria-label="时区与去重结果">
+    <div><dt>业务时区</dt><dd>{{$batch.Timezone}}</dd></div>
+    <div><dt>去重结果</dt><dd>已有运行 <strong>{{.BackfillCounts.AlreadyRegistered}}</strong> · 已复用 <strong>{{.BackfillCounts.Reused}}</strong></dd></div>
+    {{if eq $batch.State "draft"}}<div><dt>可补跑时刻</dt><dd>{{.BackfillCounts.Available}}</dd></div>{{end}}
+  </dl>
+  <dl class="panel run-summary">
     <div><dt>起始 (UTC)</dt><dd>{{date $batch.From}}</dd></div><div><dt>结束 (UTC)</dt><dd>{{date $batch.Through}}</dd></div>
     <div><dt>创建人</dt><dd>{{$batch.CreatedBy}}</dd></div></dl>
   <section class="panel padded"><h2>版本与输入快照</h2><dl class="inline-metadata"><div><dt>定义摘要</dt><dd class="mono">{{$batch.GraphDigest}}</dd></div>

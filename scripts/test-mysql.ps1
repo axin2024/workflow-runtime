@@ -692,6 +692,21 @@ try {
         ((@($batchReport.runs | ForEach-Object run_id)) -join ',') -ne ($finalIDs -join ',')) {
         throw 'Backfill report did not preserve the requested historical runs and selection'
     }
+    $duplicatePreview = Invoke-WebRequest -Method Post -Uri "$planURL/backfill" -WebSession $ops -ContentType 'application/x-www-form-urlencoded' `
+        -Body @{csrf = $csrf; revision = '1'; from = '2025-11-01T01:00:00+08:00'; through = '2025-11-02T00:00:00+08:00'}
+    $duplicateBatch = [regex]::Match($duplicatePreview.Content, 'data-batch-id="(\d+)"').Groups[1].Value
+    if (!$duplicateBatch -or [regex]::Matches($duplicatePreview.Content, 'data-state="already_registered"').Count -ne 3 -or
+        [regex]::Matches($duplicatePreview.Content, 'name="ordinals"').Count -ne 21 -or
+        $duplicatePreview.Content -notmatch '已有运行 <strong>3</strong> · 已复用 <strong>0</strong>') {
+        throw 'Backfill preview did not identify existing runs and remaining candidates'
+    }
+    if ($ProcessBrowserModule) {
+        @{
+            origin = $consoleOrigin; operator = $operator.token; batch = $duplicateBatch; expectedRuns = $finalIDs;
+            playwright = $ProcessBrowserModule; chrome = $Chrome; evidenceDirectory = $ProcessEvidenceDirectory
+        } | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'test-backfill-console.cjs')
+        Assert-NativeExit 'Verify schedule-zone and deduplication preview in Chrome'
+    }
     Write-Output 'Console run-list and backfill exports preserve filters, scoped authorship, version, and persisted receipts.'
 
     $capacityHome = Invoke-WebRequest -Uri "$consoleOrigin/capacity?queue=reports" -WebSession $ops
