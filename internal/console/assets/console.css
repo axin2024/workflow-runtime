@@ -139,6 +139,12 @@ tbody tr:hover { background: #fbfbff; }
   .backfill-summary { grid-template-columns: max-content minmax(0,1fr); column-gap: .8rem; }
 }
 .run-summary div, .inline-metadata div { min-width: 0; }
+.cancel-preview { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,135px),1fr)); gap: 8px; margin-top: .75rem; }
+.cancel-preview details { border: 1px solid var(--stroke); border-radius: 8px; padding: .65rem .7rem; min-width: 0; }
+.cancel-preview summary strong { color: var(--accent); padding-inline: .2rem; }
+.cancel-preview ul { padding-left: 1rem; overflow-wrap: anywhere; }
+.cancel-preview li { margin: .35rem 0; }
+.cancel-preview p { margin-top: .4rem; }
 dt { font-size: .77rem; color: var(--muted); }
 dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 .node-detail { border-bottom: 1px solid var(--stroke); padding: 0 17px; scroll-margin-top: 12px; }

@@ -835,7 +835,9 @@ try {
     $externalGraph = Join-Path $fixture 'external-action.json'
     [IO.File]::WriteAllText($externalGraph, @'
 {"key":"external-action","nodes":[
-  {"key":"ship","task":"ship","queue":"shipping","effect":"external","timeout_seconds":60,"retry":{"max_attempts":1}},
+  {"key":"prepare","task":"prepare","queue":"shipping","effect":"none","timeout_seconds":30,"retry":{"max_attempts":1},"output":{"receipt":"string"}},
+  {"key":"ship","task":"ship","queue":"shipping","effect":"external","timeout_seconds":60,"retry":{"max_attempts":1},
+   "depends_on":[{"node":"prepare","when":"succeeded"}]},
   {"key":"notify","task":"notify","queue":"shipping","effect":"none","timeout_seconds":30,"retry":{"max_attempts":1},
    "depends_on":[{"node":"ship","when":"finished"}]}]}
 '@)
@@ -845,18 +847,35 @@ try {
     Assert-NativeExit 'publish external action'
     $shipment = & $binary trigger demo external-action external-001 $emptyInputs | ConvertFrom-Json
     Assert-NativeExit 'trigger external action'
-    $courier = & $binary worker-register demo courier 1 shipping:ship shipping:notify | ConvertFrom-Json
+    $courier = & $binary worker-register demo courier 1 shipping:prepare shipping:ship shipping:notify | ConvertFrom-Json
     Assert-NativeExit 'register external worker'
     $courierHeaders = @{ Authorization = "Bearer $($courier.token)" }
+    $prepared = (Invoke-RestMethod -Method Post -Uri "$apiOrigin/v1/worker/claim" -ContentType 'application/json' -Headers $courierHeaders `
+        -Body '{"tasks":["prepare"],"lease_seconds":30}').task
+    if ($prepared.run_id -ne $shipment.run.id -or $prepared.node -ne 'prepare') { throw 'Wrong preparation claim' }
+    $preparation = @{ lease = @{ run_id = $prepared.run_id; node = $prepared.node; epoch = $prepared.epoch; operation_key = $prepared.operation_key };
+        success = $true; outputs = @{ receipt = 'shipment-ready' } } | ConvertTo-Json -Depth 4 -Compress
+    $preparedReceipt = Invoke-RestMethod -Method Post -Uri "$apiOrigin/v1/worker/complete" -ContentType 'application/json' -Headers $courierHeaders -Body $preparation
+    if ($preparedReceipt.state -ne 'succeeded') { throw 'Shipment preparation did not complete' }
     $externalClaim = Invoke-RestMethod -Method Post -Uri "$apiOrigin/v1/worker/claim" -ContentType 'application/json' -Headers $courierHeaders `
-        -Body '{"tasks":["ship"],"lease_seconds":30}'
+        -Body '{"tasks":["ship"],"lease_seconds":60}'
     if ($externalClaim.task.run_id -ne $shipment.run.id) { throw 'Wrong external claim' }
     $taskLease = @{
         run_id = $externalClaim.task.run_id; node = $externalClaim.task.node
         epoch = $externalClaim.task.epoch; operation_key = $externalClaim.task.operation_key
     }
-    $stop = & $binary run-cancel demo $shipment.run.id shipping-incident 'Wrong destination' | ConvertFrom-Json
+    if ($ProcessBrowserModule) {
+        $cancelOperator = & $binary console-grant demo console-cancel-operator operator | ConvertFrom-Json
+        Assert-NativeExit 'create an operator for the cancellation preview'
+        @{
+            origin = $consoleOrigin; operator = $cancelOperator.token; run = $shipment.run.id;
+            playwright = $ProcessBrowserModule; chrome = $Chrome; evidenceDirectory = $ProcessEvidenceDirectory
+        } | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'test-cancel-console.cjs')
+        Assert-NativeExit 'Verify cancellation preview and submit in Chrome'
+    }
+    $stop = & $binary run-cancel --grace-seconds 15 demo $shipment.run.id shipping-incident 'Wrong destination' | ConvertFrom-Json
     Assert-NativeExit 'request cancellation'
+    if ($ProcessBrowserModule -and (!$stop.replayed -or $stop.actor -ne 'console-cancel-operator')) { throw 'The browser cancellation did not persist' }
     $renewBody = @{ lease = $taskLease; lease_seconds = 30 } | ConvertTo-Json -Compress
     $renewal = Invoke-RestMethod -Method Post -Uri "$apiOrigin/v1/worker/renew" -ContentType 'application/json' -Headers $courierHeaders -Body $renewBody
     if (!$renewal.cancel_deadline -or $renewal.cancel_deadline -ne $stop.deadline) { throw 'Worker API did not signal cancellation' }
@@ -872,6 +891,7 @@ try {
     $closed = & $binary run demo $shipment.run.id | ConvertFrom-Json
     Assert-NativeExit 'read cancellation evidence'
     if ($resolution.operation_key -ne $taskLease.operation_key -or $closed.run.state -ne 'canceled' -or !$closed.cancellation.finished_at -or
+        ($closed.nodes | Where-Object key -eq prepare).outputs.receipt -ne 'shipment-ready' -or
         ($closed.nodes | Where-Object key -eq ship).external_resolution.evidence -ne 'Carrier receipt 9020' -or
         ($closed.nodes | Where-Object key -eq notify).state -ne 'canceled') {
         throw 'Cancellation or reconciliation evidence was lost'

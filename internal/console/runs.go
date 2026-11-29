@@ -157,6 +157,38 @@ func (p page) CanCancel() bool {
 	return p.Auth.CanOperate() && slices.Contains([]string{"queued", "running", "action_required", "canceling"}, p.Detail.Run.State)
 }
 
+type cancelNodeGroup struct {
+	Key   string
+	Label string
+	Nodes []store.NodeRun
+}
+
+func (p page) CancelNodeGroups() []cancelNodeGroup {
+	groups := []cancelNodeGroup{
+		{Key: "completed", Label: "已完成"},
+		{Key: "running", Label: "正在运行"},
+		{Key: "unstarted", Label: "尚未启动"},
+		{Key: "retry", Label: "等待重试"},
+		{Key: "reconcile", Label: "待人工核对"},
+	}
+	for _, node := range p.Detail.Nodes {
+		state := workflow.NodeState(node.State)
+		switch {
+		case state.Terminal():
+			groups[0].Nodes = append(groups[0].Nodes, node)
+		case state == workflow.NodeRunning:
+			groups[1].Nodes = append(groups[1].Nodes, node)
+		case state == workflow.NodeWaiting || (state == workflow.NodeReady && node.LeaseEpoch == 0):
+			groups[2].Nodes = append(groups[2].Nodes, node)
+		case state == workflow.NodeRetryWait || state == workflow.NodeReady:
+			groups[3].Nodes = append(groups[3].Nodes, node)
+		case state == workflow.NodeActionRequired:
+			groups[4].Nodes = append(groups[4].Nodes, node)
+		}
+	}
+	return groups
+}
+
 func (p page) FailedNodes() []string {
 	var keys []string
 	if p.Auth.CanOperate() && (p.Detail.Run.State == "failed" || p.Detail.Run.State == "canceled") {

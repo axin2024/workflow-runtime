@@ -26,7 +26,8 @@
   <header class="page-head"><div><h1>{{.Title}} <span class="status {{$run.State}}">{{status $run.State}}</span></h1>
     <p><a href="/workflows/{{$run.DAG}}?revision={{$run.Revision}}">{{$run.DAG}} · v{{$run.Revision}}</a><span class="separator">·</span>{{$run.Kind}}</p></div>
     <div class="actions">{{if $detail.Rerun}}<a class="button secondary" href="/runs/{{$run.ID}}/compare">父子运行对照</a>{{end}}
-      <a class="button secondary" href="/runs/{{$run.ID}}/report.json">导出报告</a><a class="button secondary" href="/runs/{{$run.ID}}">刷新</a></div>
+      <a class="button secondary" href="/runs/{{$run.ID}}/report.json">导出报告</a><a class="button secondary" href="/runs/{{$run.ID}}">刷新</a>
+      {{if .CanCancel}}<a class="button secondary" href="#cancel-run">查看取消影响</a>{{end}}</div>
   </header>
   <dl class="panel run-summary"><div><dt>登记时间 (UTC)</dt><dd>{{date $run.CreatedAt}}</dd></div>
     <div><dt>业务时间 (UTC)</dt><dd>{{date $run.LogicalAt}}</dd></div><div><dt>总耗时</dt><dd>{{elapsed $run.CreatedAt $run.FinishedAt}}</dd></div>
@@ -38,7 +39,7 @@
   {{if .Plan}}{{template "rerun-plan" .}}{{end}}
   <section class="panel node-list">
     <div class="panel-head"><h2>节点与尝试</h2><span class="subtle">展开查看输入来源、等待时间与日志</span></div>
-    {{range $detail.Nodes}}<details class="node-detail" id="node-{{.Key}}"{{if or (eq .State "failed") (eq .State "action_required")}} open{{end}}>
+    {{range $detail.Nodes}}<details class="node-detail" id="node-{{.Key}}" tabindex="-1"{{if or (eq .State "failed") (eq .State "action_required")}} open{{end}}>
       <summary><span class="mono">{{.Key}}</span><span class="subtle">{{.Queue}}</span><span class="status {{.State}}">{{status .State}}</span><span>{{len .Attempts}} 次尝试</span></summary>
       <div class="node-content">
         <dl class="inline-metadata"><div><dt>依赖等待</dt><dd>{{duration .DependencyWaitMS}}</dd></div>
@@ -77,7 +78,15 @@
       <div class="checks">{{range .FailedNodes}}<label><input type="checkbox" name="nodes" value="{{.}}"> {{.}}</label>{{end}}</div>
       <label>请求键<input name="key" maxlength="128" value="{{.RequestKey}}" required></label><div><button class="secondary" type="submit">预览受影响节点</button></div>
     </form></section>{{end}}
-  {{if .CanCancel}}<section class="panel padded"><h2>取消运行</h2>
+  {{if .CanCancel}}<section class="panel padded" id="cancel-run" tabindex="-1" aria-labelledby="cancel-run-title"><h2 id="cancel-run-title">取消运行</h2>
+    <div class="cancel-preview" aria-label="取消前的节点状态">
+      {{range .CancelNodeGroups}}{{if or .Nodes (eq .Key "completed" "running" "unstarted")}}
+      <details data-cancel-group="{{.Key}}">
+        <summary>{{.Label}} <strong>{{len .Nodes}}</strong></summary>
+        {{if .Nodes}}<ul>{{range .Nodes}}<li><a class="mono" href="#node-{{.Key}}">{{.Key}}</a> <span class="status {{.State}}">{{status .State}}</span></li>{{end}}</ul>
+        {{else}}<p class="subtle">没有节点</p>{{end}}
+      </details>{{end}}{{end}}
+    </div>
     <form class="form-stack" method="post" action="/runs/{{$run.ID}}/cancel"><input type="hidden" name="csrf" value="{{.Auth.CSRF}}">
       <div class="fields"><label>请求键<input name="key" maxlength="128" required></label><label>宽限秒数<input type="number" name="grace" min="0" max="120" value="15" required></label></div>
       <label>取消原因<textarea name="reason" required rows="2"></textarea></label><div><button class="danger" type="submit">提交取消请求</button></div>
