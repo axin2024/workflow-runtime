@@ -983,8 +983,12 @@ try {
         Assert-NativeExit 'create purchasing buyer'
         & $binary process-duty-grant demo purchasing-buyer purchasing | Out-Null
         Assert-NativeExit 'assign purchasing duty'
+        $manager = & $binary console-grant demo purchasing-manager viewer | ConvertFrom-Json
+        Assert-NativeExit 'create purchasing manager'
+        & $binary process-duty-grant demo purchasing-manager purchasing | Out-Null
+        Assert-NativeExit 'assign purchasing duty to manager'
         $browserConfig = @{ origin = $consoleOrigin; workerOrigin = $apiOrigin; binary = $binary; playwright = $ProcessBrowserModule; chrome = $Chrome;
-            operator = $processOperator.token; buyer = $buyer.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory;
+            operator = $processOperator.token; buyer = $buyer.token; manager = $manager.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory;
             rerunParent = $failedRun.run.id; rerunChild = $rerun.run_id; rerunKey = 'inspect-failure' } | ConvertTo-Json -Compress
         $browserOutput = $browserConfig | node (Join-Path $project 'scripts/test-process-console.cjs')
         Assert-NativeExit 'run isolated Chrome acceptance for process console'
@@ -994,7 +998,7 @@ try {
             $browserReceipt | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 -LiteralPath (Join-Path $ProcessEvidenceDirectory 'approval-timer-race.json')
         }
         Write-Output "Process browser acceptance $browserOutput"
-        foreach ($record in $browserReceipt.records) { $processEvidence += ,@('process-show', 'demo', $record.id) }
+        foreach ($record in @($browserReceipt.records) + @($browserReceipt.delegation)) { $processEvidence += ,@('process-show', 'demo', $record.id) }
     }
 
     $processKey = 'purchase-drain'

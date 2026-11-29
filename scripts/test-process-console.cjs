@@ -381,16 +381,77 @@ async function browserApprovalRace(operator, buyer, order) {
   }
 }
 
+async function checkDelegation(operator, buyer, manager) {
+  const receipts = []
+  for (const width of [1440, 390]) {
+    await operator.goto('/processes/browser-race')
+    await operator.getByLabel('业务键').fill(`delegate-${width}`)
+    await operator.getByRole('button', { name: '启动实例' }).click()
+    await operator.waitForURL('**/process-instances/*')
+    const id = Number(operator.url().split('/').pop())
+    const [task] = (await getDetail(operator, id)).tasks
+    const taskPath = `/process-tasks/${task.task_id}`
+    const taskSelector = `[data-task-id="${task.task_id}"]`
+    await buyer.setViewportSize({width, height: 900})
+    await manager.setViewportSize({width, height: 900})
+    await buyer.goto('/process-tasks')
+    const source = buyer.locator(taskSelector)
+    await source.getByText('待认领', {exact: true}).waitFor()
+    await tabTo(buyer, source.getByRole('button', {name: '领取任务'}), 'Enter')
+    await source.getByText('已认领', {exact: true}).waitFor()
+    await source.getByText('purchasing-buyer', {exact: true}).waitFor()
+    const oldDecision = source.locator('form').filter({has: buyer.getByRole('button', {name: '同意', exact: true})})
+    const stale = {action: 'approve', note: 'stale approval'}
+    for (const field of ['csrf', 'request', 'revision']) stale[field] = await oldDecision.locator(`[name="${field}"]`).inputValue()
+    assert.equal(Number(stale.revision), 2)
+    await source.getByLabel('委派给').fill('purchasing-manager')
+    await tabTo(buyer, source.getByRole('button', {name: '委派任务'}), 'Enter')
+    await source.getByText('purchasing-manager', {exact: true}).waitFor()
+    assert.equal(await source.getByRole('button', {name: '同意', exact: true}).count(), 0)
+    const rejected = await buyer.request.post(taskPath, {form: stale, maxRedirects: 0})
+    assert.equal(rejected.status(), 409)
+
+    await manager.goto('/process-tasks')
+    const target = manager.locator(taskSelector)
+    await target.getByText('已认领', {exact: true}).waitFor()
+    await target.getByText('purchasing-manager', {exact: true}).waitFor()
+    const revision = target.locator('dl > div').filter({hasText: '认领版本'}).locator('dd')
+    assert.equal(await revision.textContent(), '3')
+    assert.equal(Date.parse(await target.locator('time').getAttribute('datetime')), Date.parse(task.deadline))
+    if (config.evidenceDirectory) {
+      await target.screenshot({path: join(config.evidenceDirectory, `task-delegated-${width}.png`)})
+    }
+    assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth), width)
+    await target.getByLabel('决定备注').fill(`Delegated review ${width}`)
+    await tabTo(manager, target.getByRole('button', {name: '同意', exact: true}), 'Enter')
+    await target.waitFor({state: 'detached'})
+    const final = await getDetail(operator, id)
+    const completed = final.tasks[0]
+    assert.equal(completed.task_id, task.task_id)
+    assert.equal(completed.claim_rev, 4)
+    assert.equal(completed.completed_by, 'purchasing-manager')
+    assert.equal(final.run.status, 'succeeded')
+    const actions = final.events.filter(event => ['task_claim', 'task_delegate', 'task_input_rejected', 'task_approve'].includes(event.kind))
+    assert.deepEqual(Object.fromEntries(actions.map(({kind, actor}) => [kind, actor])), {
+      task_claim: 'purchasing-buyer', task_delegate: 'purchasing-buyer', task_input_rejected: 'purchasing-buyer', task_approve: 'purchasing-manager',
+    })
+    receipts.push({width, id, task: completed.task_id, deadline: task.deadline, revision: completed.claim_rev, rejected_http: rejected.status(), actions})
+  }
+  return receipts
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: config.chrome || undefined, headless: true })
   try {
     const operator = await signIn(browser, config.operator)
     const buyer = await signIn(browser, config.buyer)
+    const manager = await signIn(browser, config.manager)
     const viewer = await signIn(browser, config.viewer)
     const workflowEditor = await checkWorkflowEditor(operator)
     const designer = await checkDesigner(operator)
     const records = []
     for (const order of ['approval-first', 'timer-first', 'parallel']) records.push(await browserApprovalRace(operator, buyer, order))
+    const delegation = await checkDelegation(operator, buyer, manager)
     const signal = await checkSignal(operator)
     const compensation = await checkCompensation(operator)
     const forbidden = await viewer.request.get(`/process-instances/${records[0].id}/report.json`)
@@ -407,7 +468,7 @@ async function main() {
         content: 'main', coldSelector: 'main h1', control: '#process-source',
       })
     }
-    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, rerun, records }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, rerun, records, delegation }) + '\n')
   } finally {
     await browser.close()
   }

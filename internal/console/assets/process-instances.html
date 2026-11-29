@@ -70,12 +70,14 @@
 {{define "process-tasks"}}
 <header class="page-head"><h1>人工待办</h1></header>
 {{range .Processes.TaskQueue}}
-<section class="panel padded" data-task-id="{{.ID}}">
-  <div class="split"><h2><a href="/process-instances/{{.Run}}">{{.Step}}</a> <small>#{{.ID}}</small></h2><span class="status {{.Status}}">{{.Status}}</span></div>
-  <dl class="inline-metadata"><div><dt>岗位</dt><dd>{{.Duty}}</dd></div><div><dt>表单版本</dt><dd>{{.Revision}}</dd></div>
-    <div><dt>领取人</dt><dd>{{deref .Assigned}}</dd></div><div><dt>领取有效期 UTC</dt><dd>{{optionalDate .ClaimUntil}}</dd></div>
+<section class="panel padded" data-task-id="{{.ID}}" aria-labelledby="task-title-{{.ID}}">
+  {{$claimable := claimable .}}
+  <div class="split"><h2 id="task-title-{{.ID}}"><a href="/process-instances/{{.Run}}">{{.Step}}</a> <small>#{{.ID}}</small></h2>
+    <span class="status {{.Status}}">{{if eq .Status "pending"}}待认领{{else if $claimable}}认领已过期{{else}}已认领{{end}}</span></div>
+  <dl class="inline-metadata"><div><dt>岗位</dt><dd>{{.Duty}}</dd></div><div><dt>认领版本</dt><dd>{{.Revision}}</dd></div>
+    <div><dt>办理人</dt><dd>{{if .Assigned}}{{deref .Assigned}}{{else}}待分配{{end}}</dd></div><div><dt>领取有效期 UTC</dt><dd>{{optionalDate .ClaimUntil}}</dd></div>
     <div><dt>办理期限 UTC</dt><dd><time datetime="{{timestamp .Deadline}}">{{date .Deadline}}</time></dd></div></dl>
-  {{if claimable .}}
+  {{if $claimable}}
   <form method="post" action="/process-tasks/{{.ID}}" class="form-stack">
     <input type="hidden" name="csrf" value="{{$.Auth.CSRF}}"><input type="hidden" name="revision" value="{{.Revision}}">
     <input type="hidden" name="request" value="{{$.RequestKey}}-claim-{{.ID}}">
