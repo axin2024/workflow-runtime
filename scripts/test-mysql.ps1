@@ -999,6 +999,8 @@ try {
         }
         Write-Output "Process browser acceptance $browserOutput"
         foreach ($record in @($browserReceipt.records) + @($browserReceipt.delegation)) { $processEvidence += ,@('process-show', 'demo', $record.id) }
+        $processEvidence += ,@('process-show', 'demo', $browserReceipt.processChildren.parent)
+        $processEvidence += ,@('process-show', 'demo', $browserReceipt.processChildren.opened)
     }
 
     $processKey = 'purchase-drain'

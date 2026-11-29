@@ -126,11 +126,12 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
     if (!list) continue
     const link = document.createElement('a')
     link.textContent = record.dataset.graphDescription
-    link.href = '#' + record.id
+    const child = record.querySelector('[data-graph-child]')
+    link.href = child?.href || '#' + record.id
     const item = document.createElement('li')
     item.append(link)
     list.append(item)
-    link.addEventListener('click', () => record.focus({ preventScroll: true }))
+    if (!child) link.addEventListener('click', () => record.focus({ preventScroll: true }))
   }
 
   function selectNode(key, focus = false) {
@@ -181,7 +182,15 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
   }
   const fragment = location.hash
   if (fragment.startsWith('#graph-')) selectNode(fragment.slice(7), true)
-  else if (graph.dataset.graphActive) selectNode(graph.dataset.graphActive)
+  else {
+    const child = fragment.startsWith('#child-') ? document.getElementById(fragment.slice(1)) : null
+    const parentStep = child?.dataset.graphRef
+    if (nodes.some(node => node.dataset.graphNode === parentStep)) selectNode(parentStep, true)
+    else {
+      if (graph.dataset.graphActive) selectNode(graph.dataset.graphActive)
+      child?.focus()
+    }
+  }
   const refresh = document.querySelector('[data-process-refresh]')
   refresh?.addEventListener('click', event => {
     if (!selected || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return

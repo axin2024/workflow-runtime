@@ -30,6 +30,7 @@ type ProcessRunDetail struct {
 	Definition   process.Definition   `json:"definition"`
 	Waits        []ProcessWait        `json:"waits"`
 	Tasks        []ProcessTask        `json:"tasks"`
+	Parent       *ProcessParent       `json:"parent,omitempty"`
 	Children     []ProcessChild       `json:"children"`
 	Actions      []ProcessAction      `json:"actions"`
 	Events       []ProcessEvent       `json:"events"`
@@ -165,6 +166,10 @@ func (s *Store) ProcessDetail(ctx context.Context, scope Scope, id, before int64
 		return out, err
 	}
 	out.Children, err = processChildrenForRun(ctx, tx, out.Run)
+	if err != nil {
+		return out, err
+	}
+	out.Parent, err = processParentForRun(ctx, tx, out.Run)
 	if err != nil {
 		return out, err
 	}

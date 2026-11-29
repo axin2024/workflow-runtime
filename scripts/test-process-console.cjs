@@ -198,12 +198,16 @@ async function checkDesigner(page) {
   return designer
 }
 
-async function publishAndStart(page, key, definition, businessKey) {
+async function publishProcess(page, key, definition) {
   await page.goto('/process-designer')
   await page.getByLabel('流程键').fill(key)
   await page.getByLabel('流程定义 JSON').fill(JSON.stringify(definition))
   await page.getByRole('button', { name: '发布版本' }).click()
   await page.waitForURL(url => url.pathname === `/processes/${key}` && url.searchParams.get('revision') === '1')
+}
+
+async function publishAndStart(page, key, definition, businessKey) {
+  await publishProcess(page, key, definition)
   await page.getByLabel('业务键').fill(businessKey)
   await page.getByRole('button', { name: '启动实例' }).click()
   await page.waitForURL(/\/process-instances\/\d+$/)
@@ -325,6 +329,72 @@ async function getDetail(page, id) {
   const response = await page.request.get(`/process-instances/${id}/report.json`)
   assert.equal(response.status(), 200)
   return response.json()
+}
+
+async function checkProcessChildren(page, viewer) {
+  const supplier = 'browser-supplier'
+  const step = 'collect-bids'
+  const scan = () => runCLI(config.binary, ['scheduler', '--once'], { windowsHide: true })
+  await publishProcess(page, supplier, {
+    start: 'respond', steps: [
+      {key: 'respond', kind: 'signal', signal_kind: 'bid', after_seconds: 3600, next: 'done', on_timeout: 'failed'},
+      {key: 'done', kind: 'end', result: 'succeeded'}, {key: 'failed', kind: 'end', result: 'failed'},
+    ],
+  })
+  const parent = await publishAndStart(page, 'browser-bid-quorum', {
+    start: step, steps: [
+      {key: step, kind: 'children', children: Array.from({length: 3}, () => ({process: supplier, revision: 1})),
+        successes: 2, cancel_waiting_children: true, next: 'approved', on_failure: 'failed'},
+      {key: 'approved', kind: 'end', result: 'succeeded'}, {key: 'failed', kind: 'end', result: 'failed'},
+    ],
+  }, 'PO-BID-QUORUM')
+  await scan()
+  const original = await getDetail(page, parent)
+  assert.equal(original.parent, undefined)
+  const [first, second, cancelled] = original.children
+  assert.deepEqual(original.children.map(({pinned_revision, join_state}) => [pinned_revision, join_state]),
+    [[1, 'waiting'], [1, 'waiting'], [1, 'waiting']])
+  const connector = await getConnector(supplier, 'browser-bid-adapter')
+  for (const {child_id} of [first, second]) {
+    const child = await getDetail(page, child_id)
+    await postConnector(`/process-runs/${child_id}/signals`, connector, {
+      event_id: `reply-${child_id}`, correlation_key: child.run.business_key, kind: 'bid', payload: {amount: 981},
+    }, `bid-request-${child_id}`)
+    await scan()
+    assert.equal((await getDetail(page, parent)).run.status, child_id === first.child_id ? 'waiting' : 'succeeded')
+  }
+  await scan()
+  const joined = await getDetail(page, parent)
+  assert.equal(joined.run.step_key, 'approved')
+  assert.equal(joined.events.filter(event => event.kind === 'children_joined').length, 1)
+  assert.deepEqual(joined.children.map(({child_status, join_state}) => [child_status, join_state]),
+    [['succeeded', 'succeeded'], ['succeeded', 'succeeded'], ['cancelled', 'succeeded']])
+  const child = cancelled.child_id
+  assert.deepEqual((await getDetail(page, child)).parent,
+    {parent_id: parent, parent_step: step, iteration: cancelled.iteration, join_state: 'succeeded'})
+  assert.equal((await viewer.request.get(`/process-instances/${child}/report.json`)).status(), 404)
+  const widths = [1440, 390]
+  for (const width of widths) {
+    await page.setViewportSize({width, height: 800})
+    await page.goto(`/process-instances/${parent}`)
+    const node = page.locator(`#graph-${step}`)
+    await tabTo(page, node, 'Enter')
+    const open = page.getByRole('link', {name: `子实例 #${child} · succeeded`, exact: true})
+    await tabTo(page, open, 'Enter')
+    await page.waitForURL(config.origin + `/process-instances/${child}`)
+    const back = page.getByRole('link', {name: `返回父实例 #${parent} 的节点 ${step}`, exact: true})
+    await page.getByText('汇合 succeeded', {exact: false}).waitFor()
+    await capture(page, `child-parent-link-${width}`)
+    await tabTo(page, back, 'Enter')
+    await page.waitForURL(config.origin + `/process-instances/${parent}#graph-${step}`)
+    assert.equal(await node.getAttribute('aria-current'), 'true')
+    assert.equal(await node.evaluate(element => element === document.activeElement), true)
+    assert.equal(await node.locator('..').locator('[data-graph-records] a').count(), 3)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    await capture(page, `child-return-node-${width}`)
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+  return {parent, opened: child, step, widths, children: joined.children}
 }
 
 async function browserApprovalRace(operator, buyer, order) {
@@ -454,6 +524,7 @@ async function main() {
     const delegation = await checkDelegation(operator, buyer, manager)
     const signal = await checkSignal(operator)
     const compensation = await checkCompensation(operator)
+    const processChildren = await checkProcessChildren(operator, viewer)
     const forbidden = await viewer.request.get(`/process-instances/${records[0].id}/report.json`)
     assert.equal(forbidden.status(), 404)
     await viewer.goto('/processes')
@@ -468,7 +539,8 @@ async function main() {
         content: 'main', coldSelector: 'main h1', control: '#process-source',
       })
     }
-    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, rerun, records, delegation }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404,
+      signal, compensation, processChildren, rerun, records, delegation }) + '\n')
   } finally {
     await browser.close()
   }

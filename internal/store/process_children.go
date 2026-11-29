@@ -25,6 +25,27 @@ type ProcessChild struct {
 	ReversalStatus     string     `json:"child_reversal_status,omitempty"`
 }
 
+type ProcessParent struct {
+	Run       int64  `json:"parent_id"`
+	Step      string `json:"parent_step"`
+	Iteration uint64 `json:"iteration"`
+	JoinState string `json:"join_state"`
+}
+
+func processParentForRun(ctx context.Context, tx *sql.Tx, run ProcessRun) (*ProcessParent, error) {
+	var parent ProcessParent
+	err := tx.QueryRowContext(ctx, `SELECT c.parent_run_id,g.step_key,c.iteration,g.status FROM process_child_links c
+		JOIN process_child_groups g ON g.workspace_id=c.workspace_id AND g.parent_run_id=c.parent_run_id AND g.iteration=c.iteration
+		WHERE c.workspace_id=? AND c.child_run_id=?`, run.workspace, run.ID).Scan(&parent.Run, &parent.Step, &parent.Iteration, &parent.JoinState)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &parent, nil
+}
+
 type processChildCandidate struct {
 	workspace, parent int64
 	iteration         uint64
