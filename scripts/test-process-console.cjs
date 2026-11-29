@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
 
 const runCLI = promisify(execFile)
 const config = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''))
@@ -43,6 +44,22 @@ async function signIn(browser, credential) {
   return page
 }
 
+async function tabTo(page, control, key) {
+  await control.waitFor()
+  for (let index = 0; index < 120; index++) {
+    if (await control.evaluate(element => element === document.activeElement)) {
+      if (key) await page.keyboard.press(key)
+      return
+    }
+    await page.keyboard.press('Tab')
+  }
+  assert.fail('The action could not be reached by Tab.')
+}
+
+async function capture(page, name) {
+  if (config.evidenceDirectory) await page.screenshot({ path: join(config.evidenceDirectory, name + '.png'), fullPage: true })
+}
+
 async function checkDesigner(page) {
   await page.goto('/process-designer')
   await page.getByLabel('流程键').fill('browser-purchasing')
@@ -55,6 +72,31 @@ async function checkDesigner(page) {
   const table = await page.getByRole('row').allTextContents()
   assert.ok(table.some(row => row.includes('credit-review') && row.includes('credit-overdue')))
   assert.ok(table.some(row => row.includes('purchase-review') && row.includes('purchase-overdue')))
+  const designer = []
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/process-designer')
+    const key = `browser-purchasing-${width}`
+    const missingExit = structuredClone(approvals)
+    missingExit.steps[0].on_timeout = 'missing-node'
+    await tabTo(page, page.getByLabel('流程键'))
+    await page.keyboard.insertText(key)
+    await tabTo(page, page.getByLabel('流程定义 JSON'))
+    await page.keyboard.insertText(JSON.stringify(missingExit))
+    await tabTo(page, page.getByRole('button', { name: '检查并预览' }), 'Enter')
+    const diagnostic = page.getByRole('link', { name: /steps\[0\]\.on_timeout.*unknown_exit/ })
+    await tabTo(page, diagnostic, 'Enter')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.stepField), 'on_timeout')
+    await capture(page, `designer-diagnostic-${width}`)
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.insertText('credit-overdue')
+    await tabTo(page, page.getByRole('button', { name: '发布版本' }), 'Enter')
+    await page.waitForURL(url => url.pathname === `/processes/${key}` && url.searchParams.get('revision') === '1')
+    await page.getByText(/版本 1 ·/).waitFor()
+    await capture(page, `designer-release-${width}`)
+    designer.push({ width, key, revision: 1, corrected: 'on_timeout' })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   const unbound = {
     start: 'create-order', operations: ['create'],
     steps: [
@@ -62,6 +104,8 @@ async function checkDesigner(page) {
       { key: 'done', kind: 'end', result: 'succeeded' }, { key: 'failed', kind: 'end', result: 'failed' },
     ],
   }
+  await page.goto('/process-designer')
+  await page.getByLabel('流程键').fill('browser-unbound')
   await page.getByLabel('流程定义 JSON').fill(JSON.stringify(unbound))
   const [bad] = await Promise.all([
     page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/process-designer')),
@@ -73,6 +117,130 @@ async function checkDesigner(page) {
   await page.getByLabel('流程定义 JSON').fill(JSON.stringify(raceDefinition))
   await page.getByRole('button', { name: '发布版本' }).click()
   await page.waitForURL(url => url.pathname === '/processes/browser-race' && url.searchParams.get('revision') === '1')
+  return designer
+}
+
+async function publishAndStart(page, key, definition, businessKey) {
+  await page.goto('/process-designer')
+  await page.getByLabel('流程键').fill(key)
+  await page.getByLabel('流程定义 JSON').fill(JSON.stringify(definition))
+  await page.getByRole('button', { name: '发布版本' }).click()
+  await page.waitForURL(url => url.pathname === `/processes/${key}` && url.searchParams.get('revision') === '1')
+  await page.getByLabel('业务键').fill(businessKey)
+  await page.getByRole('button', { name: '启动实例' }).click()
+  await page.waitForURL(/\/process-instances\/\d+$/)
+  return Number(new URL(page.url()).pathname.split('/').pop())
+}
+
+async function getConnector(processKey, actor, operation) {
+  const args = ['process-connector-grant', 'demo', processKey, actor]
+  if (operation) args.push(operation)
+  const result = await runCLI(config.binary, args, { windowsHide: true })
+  return JSON.parse(result.stdout).token
+}
+
+async function postConnector(path, token, body, key) {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  if (key) headers['Idempotency-Key'] = key
+  const response = await fetch(config.workerOrigin + path, { method: 'POST', headers, body: JSON.stringify(body) })
+  assert.equal(response.status, 200, path)
+  return response.json()
+}
+
+async function checkSignal(page) {
+  const key = 'browser-signals'
+  const business = 'PO-SIGNAL-BROWSER'
+  const id = await publishAndStart(page, key, {
+    start: 'receipt',
+    steps: [{ key: 'receipt', kind: 'signal', signal_kind: 'goods_received', after_seconds: 3600, next: 'accepted', on_timeout: 'timed-out' },
+      { key: 'accepted', kind: 'end', result: 'succeeded' }, { key: 'timed-out', kind: 'end', result: 'failed' }],
+  }, business)
+  const connector = await getConnector(key, 'browser-signal-adapter')
+  const body = { event_id: 'browser-receipt-1', correlation_key: business, kind: 'goods_received', payload: { units: 2 } }
+  const posted = await postConnector(`/process-runs/${id}/signals`, connector, body, 'browser-receipt-request')
+  assert.equal(posted.outcome, 'consumed')
+  const initial = await getDetail(page, id)
+  const replay = await postConnector(`/process-runs/${id}/signals`, connector, body, 'browser-receipt-request')
+  assert.equal(replay.receipt_id, posted.receipt_id)
+  const instances = []
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/process-instances/${id}`)
+    assert.equal(await page.locator('svg.dag').isVisible(), width === 1440)
+    await page.locator(width === 1440 ? 'svg [data-graph-select="receipt"]' : '#graph-receipt').click()
+    await page.getByRole('link', { name: /等待记录 #/ }).waitFor()
+    await page.getByRole('link', { name: body.event_id, exact: true }).click()
+    const receipt = page.locator('[data-process-signal-receipt]')
+    await receipt.getByText('consumed', { exact: true }).waitFor()
+    assert.equal(await receipt.getByText('尚未发生', { exact: true }).count(), 0)
+    const counts = []
+    for (let reload = 0; reload < 2; reload++) {
+      const [response] = await Promise.all([
+        page.waitForResponse(res => res.request().resourceType() === 'document' &&
+          new URL(res.url()).pathname === `/process-instances/${id}`),
+        page.getByRole('link', { name: '刷新实例' }).click(),
+      ])
+      assert.equal(response.status(), 200)
+      await page.waitForFunction(() => document.activeElement.id === 'graph-receipt')
+      await receipt.getByText('consumed', { exact: true }).waitFor()
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'graph-receipt')
+      assert.equal(new URL(page.url()).hash, '#graph-receipt')
+      assert.equal(await page.locator('#graph-receipt').getAttribute('aria-current'), 'true')
+      assert.equal(await page.locator('#timeline tbody tr').count(), initial.events.length)
+      const persisted = await getDetail(page, id)
+      assert.deepEqual(persisted.events, initial.events)
+      assert.deepEqual(persisted.run, initial.run)
+      counts.push(persisted.events.length)
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    await capture(page, `signal-after-two-refreshes-${width}`)
+    instances.push({ width, counts, focus: 'graph-receipt' })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  return { id, receipt: posted.receipt_id, events: initial.events.length, status: initial.run.status, instances }
+}
+
+async function checkCompensation(page) {
+  const key = 'browser-compensation'
+  const id = await publishAndStart(page, key, {
+    start: 'reserve',
+    operations: ['reserve', 'release'],
+    steps: [
+      { key: 'reserve', kind: 'action', operation: 'reserve', compensation: 'release', next: 'approval', on_failure: 'failed' },
+      { key: 'approval', kind: 'approval', role: 'purchasing', after_seconds: 3600, next: 'done', on_timeout: 'failed', on_failure: 'failed' },
+      { key: 'done', kind: 'end', result: 'succeeded' }, { key: 'failed', kind: 'end', result: 'failed' },
+    ],
+  }, 'PO-COMPENSATE-BROWSER')
+  const [forward, reverse] = await Promise.all([getConnector(key, 'browser-reserve', 'reserve'), getConnector(key, 'browser-release', 'release')])
+  const reserved = await postConnector('/process-actions/claim', forward, { lease_seconds: 60 })
+  const original = 'original-reservation-browser'
+  await postConnector(`/process-actions/${reserved.action_id}/receipt`, forward,
+    { lease_epoch: reserved.lease_epoch, outcome: 'succeeded', external_receipt: original, evidence: {} }, 'reserve-browser')
+  await page.reload()
+  await page.getByRole('button', { name: '取消并执行补偿' }).click()
+  await page.locator('[data-process-state]').waitFor()
+  await runCLI(config.binary, ['scheduler', '--once'], { windowsHide: true })
+  const release = await postConnector('/process-actions/claim', reverse, { lease_seconds: 60 })
+  await postConnector(`/process-actions/${release.action_id}/receipt`, reverse,
+    { lease_epoch: release.lease_epoch, outcome: 'unknown', evidence: {} }, 'release-browser')
+  await page.reload()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.locator(width === 1440 ? 'svg [data-graph-select="reserve"]' : '#graph-reserve').click()
+    await page.getByRole('link', { name: `补偿 #${release.action_id} · unknown`, exact: true }).click()
+    const action = page.locator(`#action-${release.action_id}`)
+    await action.getByText(original, { exact: false }).waitFor()
+    assert.equal(await action.evaluate(element => element === document.activeElement), true)
+    assert.equal(new URL(page.url()).pathname, `/process-instances/${id}`)
+    const source = action.getByRole('link', { name: `原操作 #${reserved.action_id}` })
+    assert.equal(await source.getAttribute('href'), `#action-${reserved.action_id}`)
+    await capture(page, `cancelled-compensation-${width}`)
+    await source.click()
+    await page.locator(`#action-${reserved.action_id}`).getByText(original, { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  return { id, action: release.action_id, original_action: reserved.action_id, original_receipt: original }
 }
 
 async function getDetail(page, id) {
@@ -141,14 +309,16 @@ async function main() {
     const operator = await signIn(browser, config.operator)
     const buyer = await signIn(browser, config.buyer)
     const viewer = await signIn(browser, config.viewer)
-    await checkDesigner(operator)
+    const designer = await checkDesigner(operator)
     const records = []
     for (const order of ['approval-first', 'timer-first', 'parallel']) records.push(await browserApprovalRace(operator, buyer, order))
+    const signal = await checkSignal(operator)
+    const compensation = await checkCompensation(operator)
     const forbidden = await viewer.request.get(`/process-instances/${records[0].id}/report.json`)
     assert.equal(forbidden.status(), 404)
     await viewer.goto('/processes')
     assert.equal(await viewer.getByRole('link', { name: 'browser-race', exact: true }).count(), 0)
-    process.stdout.write(JSON.stringify({ browser: browser.version(), a1: 'two distinct timeout exits', a2_http: 422, scope_http: 404, records }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), designer, a2_http: 422, scope_http: 404, signal, compensation, records }) + '\n')
   } finally {
     await browser.close()
   }

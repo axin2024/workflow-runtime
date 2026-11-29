@@ -43,22 +43,29 @@
 {{define "process-editor"}}
 <a class="back" href="/processes">← 业务流程</a>
 <header class="page-head"><h1>流程设计器</h1></header>
+{{if .Processes.Preview}}{{template "process-preview" .}}{{end}}
 <section class="panel padded">
   <form method="post" action="/process-designer" class="form-stack" data-process-editor>
     <input type="hidden" name="csrf" value="{{.Auth.CSRF}}">
     <div class="fields"><label>流程键<input name="key" value="{{.Processes.Key}}" required pattern="[a-z][a-z0-9_\-]{0,63}"></label>
     <label>基线版本<input name="expected" type="number" min="0" value="{{.Processes.Expected}}" required></label>
     <label>导入 JSON 文件<input type="file" accept=".json,application/json" data-process-import></label></div>
-    <label>流程定义 JSON<textarea name="definition" rows="15" spellcheck="false" required>{{.Processes.Source}}</textarea></label>
+    <div class="process-author-grid">
+      <label>流程定义 JSON<textarea id="process-source" name="definition" rows="15" spellcheck="false" required>{{.Processes.Source}}</textarea></label>
+      <section class="process-node-editor" data-process-node-editor hidden aria-label="所选节点的配置">
+        <label>选择节点<select data-process-step></select></label>
+        <div class="fields" data-process-step-fields></div>
+        <p class="subtle" data-process-step-message role="status"></p>
+      </section>
+    </div>
     <span class="subtle" data-process-message role="status" hidden></span>
     <div class="actions"><button class="secondary" name="intent" value="preview">检查并预览</button>
       <button class="primary" name="intent" value="publish">发布版本</button></div>
   </form>
 </section>
 {{if .Processes.Diagnostics}}<section class="panel padded" aria-label="发布诊断"><h2>发布诊断</h2><ul>
-  {{range .Processes.Diagnostics}}<li><code>{{.Path}}</code> · {{.Code}}</li>{{end}}
+  {{range .Processes.Diagnostics}}<li><a href="#process-source" data-process-diagnostic="{{.Path}}"><code>{{.Path}}</code> · {{.Code}}</a></li>{{end}}
 </ul></section>{{end}}
-{{if .Processes.Preview}}{{template "process-preview" .}}{{end}}
 {{end}}
 
 {{define "process-preview"}}

@@ -20,6 +20,7 @@ type processPage struct {
 	Runs        []store.ProcessRun
 	Detail      *store.ProcessRunDetail
 	TaskQueue   []store.ProcessTask
+	Actions     []store.ProcessAction
 	Diagnostics []process.Diagnostic
 	Migration   *store.ProcessMigration
 	Preview     bool
@@ -204,6 +205,18 @@ func (s server) processInstance(w http.ResponseWriter, r *http.Request, auth ses
 	}
 	data := processScreen(auth, detail.Run.Business, "process-instance")
 	data.Processes.Detail = &detail
+	actions := make([]store.ProcessAction, 0, len(detail.Actions))
+	for index := len(detail.Actions) - 1; index >= 0; index-- {
+		if action := detail.Actions[index]; action.Direction == "reverse" {
+			actions = append(actions, action)
+		}
+	}
+	for _, action := range detail.Actions {
+		if action.Direction != "reverse" {
+			actions = append(actions, action)
+		}
+	}
+	data.Processes.Actions = actions
 	data.Diagram = makeProcessDiagram(detail.Definition, detail.Run.Step, detail.Run.Status)
 	if detail.LastEvent > 0 {
 		data.Next = fmt.Sprintf("/process-instances/%d?before=%d#timeline", id, detail.LastEvent)

@@ -3,8 +3,8 @@
 {{$run := $detail.Run}}
 <a class="back" href="/processes/{{$run.Key}}">← {{$run.Key}}</a>
 <header class="page-head"><div><h1>{{$run.Business}} <span class="status {{$run.Status}}" data-process-state>{{$run.Status}}</span></h1>
-  <p>实例 {{$run.ID}} · 版本 {{$run.Revision}} · 当前节点 <code>{{$run.Step}}</code></p></div>
-  <div class="actions"><a class="button secondary" href="/process-instances/{{$run.ID}}/report.json">实例 JSON</a>
+  <p>实例 <code>#{{$run.ID}}</code> · 版本 <code>v{{$run.Revision}}</code> · 当前节点 <code>{{$run.Step}}</code></p></div>
+  <div class="actions"><a class="button secondary" href="/process-instances/{{$run.ID}}/report.json">实例 JSON</a><a class="button secondary" href="/process-instances/{{$run.ID}}" data-process-refresh>刷新实例</a>
   {{if and .Auth.CanOperate (not $detail.Cancellation) (or (eq $run.Status "waiting" "running" "reconcile") (and (eq $run.Status "failed") $detail.Actions))}}
   <form method="post" action="/process-instances/{{$run.ID}}/cancel">
     <input type="hidden" name="csrf" value="{{.Auth.CSRF}}">
@@ -15,24 +15,24 @@
 <section class="panel"><div class="panel-head"><h2>实例图</h2></div>{{template "graph" .}}</section>
 {{if $detail.Waits}}<section class="panel"><div class="panel-head"><h2>等待记录</h2></div><div class="table-wrap"><table>
   <thead><tr><th>等待号</th><th>节点</th><th>版本</th><th>状态</th><th>截止时间 UTC</th><th>胜出请求</th></tr></thead>
-  <tbody>{{range $detail.Waits}}<tr><td>{{.ID}}</td><td class="mono">{{.Step}} <small>{{.SignalKind}}</small></td><td>v{{.Revision}}</td>
+  <tbody>{{range $detail.Waits}}<tr id="wait-{{.ID}}" tabindex="-1" data-graph-ref="{{.Step}}" data-graph-description="等待记录 #{{.ID}} · {{.Status}}"><td>{{.ID}}</td><td class="mono">{{.Step}} <small>{{.SignalKind}}</small></td><td>v{{.Revision}}</td>
     <td>{{.Status}}</td><td><time datetime="{{timestamp .Deadline}}">{{date .Deadline}}</time>{{if eq .Status "waiting"}}<span class="subcell" data-process-countdown="{{timestamp .Deadline}}"></span>{{end}}</td>
     <td class="mono">{{deref .Winner}}</td></tr>{{end}}</tbody></table></div></section>{{end}}
 {{if $detail.Tasks}}<section class="panel"><div class="panel-head"><h2>审批记录</h2><a href="/process-tasks">我的待办</a></div><div class="table-wrap"><table>
-  <thead><tr><th>任务号</th><th>岗位</th><th>表单版本</th><th>状态</th><th>当前领取人</th><th>完成者</th></tr></thead>
-  <tbody>{{range $detail.Tasks}}<tr><td>{{.ID}}</td><td>{{.Duty}}</td><td>{{.Revision}}</td><td>{{.Status}}</td><td>{{deref .Assigned}}</td><td>{{deref .CompletedBy}}</td></tr>{{end}}</tbody>
+  <thead><tr><th>任务号</th><th>岗位</th><th>认领版本</th><th>状态</th><th>当前领取人</th><th>办理期限 UTC</th><th>完成者</th></tr></thead>
+  <tbody>{{range $detail.Tasks}}<tr id="task-{{.ID}}" tabindex="-1" data-graph-ref="{{.Step}}" data-graph-description="审批任务 #{{.ID}} · {{.Status}}"><td>{{.ID}}</td><td>{{.Duty}}</td><td>{{.Revision}}</td><td>{{.Status}}</td><td>{{deref .Assigned}}</td><td>{{date .Deadline}}</td><td>{{deref .CompletedBy}}</td></tr>{{end}}</tbody>
 </table></div></section>{{end}}
 {{if $detail.Children}}<section class="panel"><div class="panel-head"><h2>子流程</h2></div><div class="table-wrap"><table>
   <thead><tr><th>父节点</th><th>子实例</th><th>固定版本</th><th>子状态</th><th>汇合</th><th>补偿</th><th>撤销通知 UTC</th></tr></thead>
-  <tbody>{{range $detail.Children}}<tr><td>{{.Step}}</td><td><a href="/process-instances/{{.Run}}">#{{.Run}}</a></td><td>v{{.PinnedRevision}}</td>
+  <tbody>{{range $detail.Children}}<tr id="child-{{.Run}}" tabindex="-1" data-graph-ref="{{.Step}}" data-graph-description="子实例 #{{.Run}} · {{.JoinState}}"><td>{{.Step}}</td><td><a href="/process-instances/{{.Run}}">#{{.Run}}</a></td><td>v{{.PinnedRevision}}</td>
     <td>{{.Status}}</td><td>{{.JoinState}}</td><td>{{.ReversalStatus}}</td><td>{{if .ReverseDeliveredAt}}{{optionalDate .ReverseDeliveredAt}}{{else}}{{optionalDate .CancelDeliveredAt}}{{end}}</td></tr>{{end}}</tbody>
 </table></div></section>{{end}}
 {{if or $detail.Actions $detail.Cancellation}}
 <section class="panel"><div class="panel-head"><h2>外部操作与补偿</h2>{{with $detail.Cancellation}}<span class="status {{.Status}}">{{.Status}}</span>{{end}}</div>
-  {{range $detail.Actions}}
-  <div class="padded compact" data-action-id="{{.ID}}"><div class="split"><h3>{{.Operation}} <small>#{{.ID}} · {{.Direction}}</small></h3><span class="status {{.Status}}">{{.Status}}</span></div>
+  {{range .Processes.Actions}}
+  <div class="padded compact" id="action-{{.ID}}" tabindex="-1" data-action-id="{{.ID}}" data-graph-ref="{{.Step}}" data-graph-description="{{if eq .Direction "reverse"}}补偿{{else}}外部操作{{end}} #{{.ID}} · {{.Status}}"><div class="split"><h3>{{.Operation}} <small>#{{.ID}} · {{if eq .Direction "reverse"}}补偿{{else}}执行{{end}}</small></h3><span class="status {{.Status}}">{{.Status}}</span></div>
     <p class="digest mono">{{.Key}}</p>
-    <dl class="inline-metadata"><div><dt>原操作回执</dt><dd>{{deref .OriginalReceipt}}</dd></div><div><dt>本操作回执</dt><dd>{{deref .ExternalReceipt}}</dd></div>
+    <dl class="inline-metadata"><div><dt>原操作回执</dt><dd>{{deref .OriginalReceipt}}{{with .OriginalID}} <a href="#action-{{.}}">原操作 #{{.}}</a>{{end}}</dd></div><div><dt>本操作回执</dt><dd>{{deref .ExternalReceipt}}</dd></div>
       <div><dt>处置人</dt><dd>{{deref .ResolutionOwner}}</dd></div><div><dt>处置结果</dt><dd>{{deref .Resolution}}</dd></div></dl>
     {{if and $.Auth.CanOperate (eq .Status "unknown") (eq (deref .ResolutionOwner) $.Auth.Actor)}}
     <form method="post" action="/process-actions/{{.ID}}/resolve" class="form-stack">
@@ -46,12 +46,17 @@
     </form>{{end}}
   </div>{{end}}
 </section>{{end}}
-<section class="panel"><div class="panel-head"><h2>信号收件箱</h2></div>
-  <form method="get" action="/process-instances/{{$run.ID}}/signals" class="padded fields">
-    <label>原事件号<input name="event" required maxlength="128"></label><div><button class="secondary">查找信号回执</button></div>
+<section class="panel" id="signals" data-process-signals><div class="panel-head"><h2>信号收件箱</h2></div>
+  <form method="get" action="/process-instances/{{$run.ID}}/signals" class="padded fields" data-process-signal-search>
+    <label>关联键<input name="correlation" maxlength="128"></label>
+    <label>原事件号<input name="event" maxlength="128"></label><div><button class="secondary">查找信号回执</button></div>
   </form>
+  <p class="padded subtle" data-process-signal-status role="status" hidden></p>
+  <section class="padded signal-receipt" data-process-signal-receipt hidden aria-labelledby="signal-receipt-title">
+    <h3 id="signal-receipt-title" tabindex="-1">信号回执</h3><dl class="inline-metadata" data-process-signal-fields></dl>
+  </section>
   {{if $detail.Signals}}<div class="table-wrap"><table><thead><tr><th>原事件号</th><th>回执号</th><th>状态</th><th>接收 UTC</th><th>匹配 UTC</th><th>消费 UTC</th></tr></thead>
-  <tbody>{{range $detail.Signals}}<tr><td><a href="/process-instances/{{$run.ID}}/signals?event={{.Event}}">{{.Event}}</a></td><td>{{.ID}}</td>
+  <tbody>{{range $detail.Signals}}<tr data-correlation="{{.Correlation}}"><td><a data-process-signal-event="{{.Event}}" href="/process-instances/{{$run.ID}}/signals?event={{.Event}}">{{.Event}}</a><small class="subcell mono">{{.Correlation}}</small></td><td>{{.ID}}</td>
     <td>{{.Outcome}}</td><td>{{date .ReceivedAt}}</td><td>{{optionalDate .MatchedAt}}</td><td>{{optionalDate .ConsumedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
 </section>
 <section id="timeline" class="panel"><div class="panel-head"><h2>事件时间线</h2></div><div class="table-wrap"><table>

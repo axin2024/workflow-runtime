@@ -138,9 +138,9 @@ func (d Definition) Validate() []Diagnostic {
 	}
 	for i, step := range d.Steps {
 		path := fmt.Sprintf("steps[%d]", i)
-		for _, exit := range step.exits() {
-			if _, ok := steps[exit]; !ok {
-				report(path, "unknown_exit")
+		for _, exit := range step.outgoing() {
+			if _, ok := steps[exit.target]; !ok {
+				report(path+"."+exit.field, "unknown_exit")
 			}
 		}
 		validWait := step.AfterSeconds > 0 && step.AfterSeconds <= MaxWaitSeconds
@@ -193,16 +193,14 @@ func (d Definition) Validate() []Diagnostic {
 	colors := make(map[string]uint8, len(steps))
 	var visit func(string)
 	visit = func(name string) {
-		switch colors[name] {
-		case 1:
-			report(fmt.Sprintf("steps[%d]", steps[name]), "cycle")
-			return
-		case 2:
-			return
-		}
 		colors[name] = 1
-		for _, exit := range d.Steps[steps[name]].exits() {
-			visit(exit)
+		for _, exit := range d.Steps[steps[name]].outgoing() {
+			switch colors[exit.target] {
+			case 1:
+				report(fmt.Sprintf("steps[%d].%s", steps[name], exit.field), "cycle")
+			case 0:
+				visit(exit.target)
+			}
 		}
 		colors[name] = 2
 	}
@@ -216,11 +214,28 @@ func (d Definition) Validate() []Diagnostic {
 }
 
 func (s Step) exits() []string {
-	exits := make([]string, 0, 3)
-	for _, exit := range []string{s.Next, s.OnTimeout, s.OnFailure} {
-		if exit != "" {
-			exits = append(exits, exit)
-		}
+	outgoing := s.outgoing()
+	exits := make([]string, 0, len(outgoing))
+	for _, exit := range outgoing {
+		exits = append(exits, exit.target)
 	}
 	return exits
+}
+
+type stepExit struct {
+	field, target string
+}
+
+func (s Step) outgoing() []stepExit {
+	valid := make([]stepExit, 0, 3)
+	for _, exit := range [...]stepExit{
+		{field: "next", target: s.Next},
+		{field: "on_timeout", target: s.OnTimeout},
+		{field: "on_failure", target: s.OnFailure},
+	} {
+		if exit.target != "" {
+			valid = append(valid, exit)
+		}
+	}
+	return valid
 }

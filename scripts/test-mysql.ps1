@@ -948,8 +948,8 @@ try {
         Assert-NativeExit 'create purchasing buyer'
         & $binary process-duty-grant demo purchasing-buyer purchasing | Out-Null
         Assert-NativeExit 'assign purchasing duty'
-        $browserConfig = @{ origin = $consoleOrigin; binary = $binary; playwright = $ProcessBrowserModule; chrome = $Chrome;
-            operator = $processOperator.token; buyer = $buyer.token; viewer = $viewer.token } | ConvertTo-Json -Compress
+        $browserConfig = @{ origin = $consoleOrigin; workerOrigin = $apiOrigin; binary = $binary; playwright = $ProcessBrowserModule; chrome = $Chrome;
+            operator = $processOperator.token; buyer = $buyer.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory } | ConvertTo-Json -Compress
         $browserOutput = $browserConfig | node (Join-Path $project 'scripts/test-process-console.cjs')
         Assert-NativeExit 'run isolated Chrome acceptance for process console'
         $browserReceipt = $browserOutput | ConvertFrom-Json

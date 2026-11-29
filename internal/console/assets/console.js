@@ -1,5 +1,97 @@
 const processEditor = document.querySelector('[data-process-editor]')
 if (processEditor) {
+  const source = processEditor.elements.definition
+  const nodePanel = processEditor.querySelector('[data-process-node-editor]')
+  const nodePicker = processEditor.querySelector('[data-process-step]')
+  const nodeFields = processEditor.querySelector('[data-process-step-fields]')
+  const nodeMessage = processEditor.querySelector('[data-process-step-message]')
+  const fields = {
+    next: '继续出口', on_timeout: '超时出口', on_failure: '失败或驳回出口',
+    after_seconds: '等待时长（秒）', signal_kind: '信号类型', role: '办理岗位',
+    operation: '外部操作', compensation: '补偿操作', result: '结束结果',
+  }
+  let selectedKey = ''
+
+  function revealStep(index, field, focus = false) {
+    let definition
+    try {
+      definition = JSON.parse(source.value)
+    } catch {
+      nodePanel.hidden = true
+      if (focus) source.focus()
+      return
+    }
+    const steps = definition?.steps
+    if (!Array.isArray(steps) || !steps.length) {
+      nodePanel.hidden = true
+      if (focus) source.focus()
+      return
+    }
+    const existing = steps.findIndex(step => step?.key === selectedKey)
+    const choice = index ?? (existing === -1 ? 0 : existing)
+    const step = steps[choice]
+    if (!step || typeof step !== 'object') {
+      nodePanel.hidden = true
+      if (focus) source.focus()
+      return
+    }
+    selectedKey = step.key
+    nodePanel.hidden = false
+    nodePicker.replaceChildren(...steps.map((node, position) => new Option(
+      `${node?.key || '未命名节点'} · ${node?.kind || '未设置类型'}`, String(position),
+    )))
+    nodePicker.value = String(choice)
+    const editable = new Set(['next', 'on_timeout', 'on_failure'])
+    const relevant = {
+      approval: ['after_seconds', 'role'], signal: ['after_seconds', 'signal_kind'], timer: ['after_seconds'],
+      action: ['operation', 'compensation'], end: ['result'],
+    }
+    for (const name of relevant[step.kind] || []) editable.add(name)
+    if (Object.hasOwn(fields, field)) editable.add(field)
+    nodeFields.replaceChildren()
+    for (const name of editable) {
+      const label = document.createElement('label')
+      const input = document.createElement('input')
+      label.textContent = fields[name]
+      input.dataset.stepField = name
+      if (name === 'after_seconds') {
+        input.type = 'number'
+        input.min = '0'
+      } else input.maxLength = 128
+      input.value = step[name] ?? ''
+      label.append(input)
+      nodeFields.append(label)
+      input.addEventListener('input', () => {
+        step[name] = name === 'after_seconds' ? Number(input.value) : input.value.trim()
+        source.value = JSON.stringify(definition, null, 2)
+        nodeMessage.textContent = '定义已更新，提交检查后可读到新的诊断。'
+      })
+    }
+    if (focus) (nodeFields.querySelector(`[data-step-field="${field || 'next'}"]`) || nodePicker).focus()
+  }
+
+  function locateStep(index, field) {
+    revealStep(index, field, true)
+  }
+
+  nodePicker.addEventListener('change', () => revealStep(Number(nodePicker.value)))
+  source.addEventListener('change', () => revealStep())
+  for (const link of document.querySelectorAll('[data-process-diagnostic]')) {
+    link.addEventListener('click', event => {
+      event.preventDefault()
+      const match = /^steps\[(\d+)\](?:\.([a-z_]+))?$/.exec(link.dataset.processDiagnostic)
+      if (match) locateStep(Number(match[1]), match[2])
+      else source.focus()
+    })
+  }
+  for (const link of document.querySelectorAll('[data-process-pick]')) {
+    link.addEventListener('click', event => {
+      event.preventDefault()
+      selectedKey = link.dataset.processPick
+      revealStep(undefined, 'next', true)
+    })
+  }
+  revealStep()
   processEditor.querySelector('[data-process-import]').addEventListener('change', async event => {
     const file = event.target.files[0]
     if (!file) return
@@ -11,11 +103,181 @@ if (processEditor) {
     }
     try {
       processEditor.elements.definition.value = await file.text()
+      revealStep()
       notice.textContent = '已导入，提交后检查定义。'
     } catch {
       notice.textContent = '无法读取流程定义。'
     }
   })
+}
+
+for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
+  const nodes = Array.from(graph.querySelectorAll('[data-graph-node]'))
+  const controls = graph.querySelectorAll('[data-graph-select]')
+  const edges = graph.querySelectorAll('[data-graph-from]')
+  const svg = graph.querySelector('svg')
+  const width = Number(svg.getAttribute('width'))
+  const height = Number(svg.getAttribute('height'))
+  let selected = ''
+  let zoom = 1
+  for (const record of document.querySelectorAll('[data-graph-ref]')) {
+    const list = nodes.find(node => node.dataset.graphNode === record.dataset.graphRef)?.querySelector('[data-graph-records]')
+    if (!list) continue
+    const link = document.createElement('a')
+    link.textContent = record.dataset.graphDescription
+    link.href = '#' + record.id
+    const item = document.createElement('li')
+    item.append(link)
+    list.append(item)
+    link.addEventListener('click', () => record.focus({ preventScroll: true }))
+  }
+
+  function selectNode(key, focus = false) {
+    const item = nodes.find(node => node.dataset.graphNode === key)
+    if (!item) return
+    selected = key
+    for (const node of nodes) {
+      const current = node === item
+      node.querySelector('[data-graph-info]').hidden = !current
+      node.querySelector('.graph-node-link').setAttribute('aria-current', String(current))
+    }
+    for (const control of svg.querySelectorAll('[data-graph-select]')) {
+      control.setAttribute('aria-current', String(control.dataset.graphSelect === key))
+    }
+    for (const edge of edges) {
+      edge.classList.toggle('related', edge.dataset.graphFrom === key || edge.dataset.graphTo === key)
+    }
+    if (focus) {
+      const target = item.querySelector('.graph-node-link')
+      history.replaceState(null, '', '#' + target.id)
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'nearest' })
+    }
+  }
+
+  for (const control of controls) {
+    control.addEventListener('click', event => {
+      event.preventDefault()
+      selectNode(control.dataset.graphSelect, true)
+    })
+  }
+  for (const link of graph.querySelectorAll('[data-graph-open-attempt]')) {
+    link.addEventListener('click', () => {
+      const detail = document.getElementById(link.hash.slice(1))
+      if (detail instanceof HTMLDetailsElement) detail.open = true
+    })
+  }
+  for (const control of graph.querySelectorAll('[data-graph-zoom]')) {
+    control.addEventListener('click', () => {
+      const change = Number(control.dataset.graphZoom)
+      zoom = change ? Math.min(1.8, Math.max(.4, zoom + change)) : 1
+      svg.setAttribute('width', String(width * zoom))
+      svg.setAttribute('height', String(height * zoom))
+      if (!change) graph.querySelector('.graph-scroll').scrollTo(0, 0)
+    })
+  }
+  const fragment = location.hash
+  if (fragment.startsWith('#graph-')) selectNode(fragment.slice(7), true)
+  else if (graph.dataset.graphActive) selectNode(graph.dataset.graphActive)
+  const refresh = document.querySelector('[data-process-refresh]')
+  refresh?.addEventListener('click', event => {
+    if (!selected || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    history.replaceState(null, '', '#graph-' + selected)
+    location.reload()
+  })
+}
+
+const signalSection = document.querySelector('[data-process-signals]')
+if (signalSection) {
+  const form = signalSection.querySelector('form')
+  const notice = signalSection.querySelector('[data-process-signal-status]')
+  const receipt = signalSection.querySelector('[data-process-signal-receipt]')
+  const values = receipt.querySelector('[data-process-signal-fields]')
+  const currentURL = new URL(location.href)
+  let controller
+  const formatTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' })
+  const dateValue = value => value ? formatTime.format(new Date(value)) : '尚未发生'
+
+  function showReceipt(data, focus) {
+    values.replaceChildren()
+    const entries = [
+      ['回执号', data.receipt_id], ['原事件号', data.event_id], ['关联键', data.correlation_key], ['状态', data.outcome],
+      ['接收 UTC', dateValue(data.received_at)], ['匹配 UTC', dateValue(data.matched_at)], ['消费 UTC', dateValue(data.consumed_at)],
+    ]
+    for (const [name, value] of entries) {
+      const group = document.createElement('div')
+      const term = document.createElement('dt')
+      const description = document.createElement('dd')
+      term.textContent = name
+      description.textContent = value
+      group.append(term, description)
+      values.append(group)
+    }
+    receipt.hidden = false
+    if (focus) receipt.querySelector('h3').focus({ preventScroll: true })
+  }
+
+  async function readSignal(focus = true) {
+    controller?.abort()
+    controller = new AbortController()
+    const { signal } = controller
+    receipt.hidden = true
+    notice.hidden = false
+    const event = form.elements.event.value.trim()
+    const correlation = form.elements.correlation.value.trim()
+    const page = new URL(location.href)
+    if (event) page.searchParams.set('event', event)
+    else page.searchParams.delete('event')
+    if (correlation) page.searchParams.set('correlation', correlation)
+    else page.searchParams.delete('correlation')
+    history.replaceState(null, '', page)
+    let matches = 0
+    for (const row of signalSection.querySelectorAll('[data-correlation]')) {
+      row.hidden = Boolean(correlation && row.dataset.correlation !== correlation)
+      if (!row.hidden) matches++
+    }
+    if (!event) {
+      notice.textContent = `本实例已显示的记录中有 ${matches} 条匹配。`
+      return
+    }
+    notice.textContent = '正在读取信号回执…'
+    try {
+      const url = new URL(form.action)
+      url.searchParams.set('event', event)
+      const response = await fetch(url, { signal, cache: 'no-store' })
+      if (response.status === 404) {
+        notice.textContent = '此实例没有该事件的可见回执。'
+        return
+      }
+      if (!response.ok) throw new Error('receipt unavailable')
+      const data = await response.json()
+      if (signal.aborted) return
+      if (correlation && data.correlation_key !== correlation) {
+        notice.textContent = '回执的关联键与筛选值不符。'
+        return
+      }
+      notice.hidden = true
+      showReceipt(data, focus)
+    } catch {
+      if (!signal.aborted) notice.textContent = '暂时无法读取回执，请重试。'
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    readSignal()
+  })
+  for (const link of signalSection.querySelectorAll('[data-process-signal-event]')) {
+    link.addEventListener('click', event => {
+      event.preventDefault()
+      form.elements.event.value = link.dataset.processSignalEvent
+      readSignal()
+    })
+  }
+  form.elements.event.value = currentURL.searchParams.get('event') || ''
+  form.elements.correlation.value = currentURL.searchParams.get('correlation') || ''
+  if (form.elements.event.value || form.elements.correlation.value) readSignal(!currentURL.hash.startsWith('#graph-'))
 }
 
 const processDeadlines = document.querySelectorAll('[data-process-countdown]')

@@ -54,10 +54,12 @@ func makeProcessDiagram(def process.Definition, active, status string) diagram {
 type diagramNode struct {
 	Key, Task, Queue, State string
 	X, Y                    int
+	Before, After           []string
 }
 
 type diagramEdge struct {
 	Path, Condition, Status string
+	From, To                string
 }
 
 func makeDiagram(graph workflow.Compiled, results []store.NodeRun) diagram {
@@ -77,6 +79,12 @@ func makeDiagram(graph workflow.Compiled, results []store.NodeRun) diagram {
 	layers := make(map[string]int, len(byKey))
 	counts := make(map[int]int)
 	places := make(map[string]diagramNode, len(byKey))
+	successors := make(map[string][]string, len(byKey))
+	for _, key := range graph.Order {
+		for _, edge := range byKey[key].DependsOn {
+			successors[edge.Node] = append(successors[edge.Node], key)
+		}
+	}
 	var result diagram
 	for _, key := range graph.Order {
 		node := byKey[key]
@@ -85,8 +93,14 @@ func makeDiagram(graph workflow.Compiled, results []store.NodeRun) diagram {
 			layer = max(layer, layers[edge.Node]+1)
 		}
 		layers[key] = layer
-		placed := diagramNode{Key: key, Task: node.Task, Queue: node.Queue, State: states[key],
-			X: margin + layer*column, Y: margin + counts[layer]*row}
+		placed := diagramNode{
+			Key: key, Task: node.Task, Queue: node.Queue, State: states[key],
+			X: margin + layer*column, Y: margin + counts[layer]*row,
+			Before: make([]string, 0, len(node.DependsOn)), After: successors[key],
+		}
+		for _, edge := range node.DependsOn {
+			placed.Before = append(placed.Before, edge.Node)
+		}
 		counts[layer]++
 		result.Width = max(result.Width, placed.X+cardWidth+margin)
 		result.Height = max(result.Height, placed.Y+cardHeight+margin)
@@ -114,8 +128,10 @@ func makeDiagram(graph workflow.Compiled, results []store.NodeRun) diagram {
 			if edge.Branch != "" {
 				condition += " / " + edge.Branch
 			}
-			result.Edges = append(result.Edges, diagramEdge{Path: path, Condition: edge.Node + " → " + placed.Key + " · " + condition,
-				Status: decisions[[2]string{edge.Node, placed.Key}]})
+			result.Edges = append(result.Edges, diagramEdge{
+				Path: path, Condition: edge.Node + " → " + placed.Key + " · " + condition,
+				From: edge.Node, To: placed.Key, Status: decisions[[2]string{edge.Node, placed.Key}],
+			})
 		}
 	}
 	return result
