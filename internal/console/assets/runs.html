@@ -90,9 +90,12 @@
 {{end}}
 
 {{define "rerun-plan"}}
-  <section class="panel padded"><h2>重跑预览</h2><p>沿用版本 {{.Plan.Revision}} 和源运行输入。</p><p class="digest mono">{{.Plan.InputDigest}}</p>
+  <section class="panel padded rerun-preview" aria-labelledby="rerun-preview-title"><h2 id="rerun-preview-title">重跑预览</h2><p>沿用版本 {{.Plan.Revision}} 和源运行输入。</p><p class="digest mono">{{.Plan.InputDigest}}</p>
     <div class="table-wrap"><table class="nested"><thead><tr><th>节点</th><th>动作</th><th>初始状态</th><th>来源</th></tr></thead>
-      <tbody>{{range .Plan.Nodes}}<tr><td>{{.Key}}</td><td>{{if eq .Action "reuse"}}沿用{{else}}重新判断并执行{{end}}</td><td>{{status (printf "%s" .State)}}</td>
+      <tbody>{{range .Plan.Nodes}}{{$starting := selectedNode $.Plan.Selected .Key}}
+      <tr{{if $starting}} class="rerun-start"{{else if eq .Action "execute"}} class="rerun-affected"{{end}}>
+        <td><span class="mono">{{.Key}}</span>{{if $starting}}<strong class="subcell">选定起点</strong>{{else if eq .Action "execute"}}<strong class="subcell">受影响后继</strong>{{end}}</td>
+        <td>{{if eq .Action "reuse"}}沿用{{else}}重新判断并执行{{end}}</td><td>{{status (printf "%s" .State)}}</td>
         <td>{{if .SourceRun}}<a href="/runs/{{.SourceRun}}#node-{{.Key}}">#{{.SourceRun}}</a>{{end}}{{if .Artifact}} <span class="mono">{{short .Artifact.SHA256}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
     <form method="post" action="/runs/{{.Plan.ParentRunID}}/rerun"><input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><input type="hidden" name="key" value="{{.RequestKey}}">
       {{range .Plan.Selected}}<input type="hidden" name="nodes" value="{{.}}">{{end}}<button type="submit" class="primary">创建子运行</button></form>

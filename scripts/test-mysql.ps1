@@ -949,7 +949,8 @@ try {
         & $binary process-duty-grant demo purchasing-buyer purchasing | Out-Null
         Assert-NativeExit 'assign purchasing duty'
         $browserConfig = @{ origin = $consoleOrigin; workerOrigin = $apiOrigin; binary = $binary; playwright = $ProcessBrowserModule; chrome = $Chrome;
-            operator = $processOperator.token; buyer = $buyer.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory } | ConvertTo-Json -Compress
+            operator = $processOperator.token; buyer = $buyer.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory;
+            rerunParent = $failedRun.run.id; rerunChild = $rerun.run_id; rerunKey = 'inspect-failure' } | ConvertTo-Json -Compress
         $browserOutput = $browserConfig | node (Join-Path $project 'scripts/test-process-console.cjs')
         Assert-NativeExit 'run isolated Chrome acceptance for process console'
         $browserReceipt = $browserOutput | ConvertFrom-Json

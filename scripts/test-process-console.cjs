@@ -60,6 +60,47 @@ async function capture(page, name) {
   if (config.evidenceDirectory) await page.screenshot({ path: join(config.evidenceDirectory, name + '.png'), fullPage: true })
 }
 
+async function checkRerun(page) {
+  const parent = `/runs/${config.rerunParent}`
+  const child = `/runs/${config.rerunChild}`
+  const affected = ['aggregate', 'cleanup', 'inspect', 'report']
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({width, height: 900})
+    await page.goto(parent)
+    const form = page.locator(`form[action="${parent}/rerun-preview"]`)
+    await tabTo(page, form.getByRole('checkbox', {name: 'extract'}), 'Space')
+    await form.getByLabel('请求键').fill(config.rerunKey)
+    await tabTo(page, form.getByRole('button', {name: '预览受影响节点'}), 'Enter')
+    const preview = page.getByRole('region', {name: '重跑预览'})
+    await preview.waitFor()
+    assert.equal(await preview.locator('.rerun-start .mono').textContent(), 'extract')
+    assert.equal(await preview.getByText('选定起点', {exact: true}).count(), 1)
+    assert.equal(await preview.getByText('受影响后继', {exact: true}).count(), affected.length)
+    assert.deepEqual((await preview.locator('.rerun-affected .mono').allTextContents()).sort(), affected)
+    const affectedRow = preview.locator('.rerun-affected').first()
+    const background = await affectedRow.evaluate(row => getComputedStyle(row).backgroundColor)
+    assert.equal(background, 'rgb(237, 244, 253)')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    if (config.evidenceDirectory && width !== 320) {
+      await preview.screenshot({path: join(config.evidenceDirectory, `rerun-preview-${width}.png`)})
+    }
+    await tabTo(page, preview.getByRole('button', {name: '创建子运行'}), 'Enter')
+    await page.waitForURL(url => url.pathname === child)
+    await tabTo(page, page.getByRole('link', {name: '父子运行对照'}), 'Enter')
+    await page.waitForURL(config.origin + child + '/compare')
+    const comparison = page.locator('.compare-grid')
+    assert.equal(await comparison.getByRole('link', {name: `#${config.rerunParent}`, exact: true}).getAttribute('href'), parent)
+    assert.equal(await comparison.getByRole('link', {name: `#${config.rerunChild}`, exact: true}).getAttribute('href'), child)
+    assert.equal(await comparison.locator('.digest').first().textContent(), await comparison.locator('.digest').last().textContent())
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    if (config.evidenceDirectory && width !== 320) {
+      await comparison.screenshot({path: join(config.evidenceDirectory, `rerun-comparison-${width}.png`)})
+    }
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+  return {parent: config.rerunParent, child: config.rerunChild, affected, widths: [1440, 390, 320]}
+}
+
 async function checkWorkflowEditor(page) {
   const definition = JSON.parse(readFileSync(join(__dirname, '../examples/diamond.json'), 'utf8'))
   const checks = []
@@ -356,6 +397,7 @@ async function main() {
     assert.equal(forbidden.status(), 404)
     await viewer.goto('/processes')
     assert.equal(await viewer.getByRole('link', { name: 'browser-race', exact: true }).count(), 0)
+    const rerun = await checkRerun(operator)
     if (process.env.V3_QA_DIR && process.env.WORKFLOW_QA_EVIDENCE) {
       const {checkWorkbench} = require(join(process.env.V3_QA_DIR, 'workbench-qa.cjs'))
       const target = new URL('/process-designer', config.origin).href
@@ -365,7 +407,7 @@ async function main() {
         content: 'main', coldSelector: 'main h1', control: '#process-source',
       })
     }
-    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, records }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, rerun, records }) + '\n')
   } finally {
     await browser.close()
   }

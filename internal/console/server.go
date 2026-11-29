@@ -48,7 +48,8 @@ func Handler(db *store.Store, logger *log.Logger, secureCookie bool) (http.Handl
 		"status": stateLabel, "deref": deref[string], "duration": duration, "elapsed": elapsed,
 		"short":     shorten,
 		"timestamp": timestamp, "backfillState": backfillState, "quota": quotaLabel, "limitInput": limitInput,
-		"selected": slices.Contains[[]int, int],
+		"selected":     slices.Contains[[]int, int],
+		"selectedNode": slices.Contains[[]string, string],
 		"claimable": func(task store.ProcessTask) bool {
 			return task.Status == "pending" || (task.ClaimUntil != nil && !time.Now().Before(*task.ClaimUntil))
 		},

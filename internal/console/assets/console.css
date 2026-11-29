@@ -150,6 +150,9 @@ summary { cursor: pointer; }
 .artifact { font-size: .86rem; }
 pre { max-height: 27rem; max-width: 100%; overflow: auto; background: #f1f2fa; border-radius: 8px; padding: .7rem .8rem; white-space: pre-wrap; overflow-wrap: anywhere; font: .82rem/1.55 var(--mono); }
 .compare-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.rerun-preview .rerun-start { background: #dce9fa; }
+.rerun-preview .rerun-affected { background: #edf4fd; }
+.rerun-preview .subcell { color: var(--accent); }
 .link-list { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; padding-left: 0; list-style: none; }
 .link-list li { display: flex; align-items: center; gap: .4rem; }
 .editor-fields { grid-template-columns: minmax(100px,1fr) minmax(0,2fr); }
