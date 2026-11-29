@@ -977,6 +977,20 @@ try {
 
     $processEvidence = @()
     if ($ProcessBrowserModule) {
+        $failoverDemo = & $binary demo-init | ConvertFrom-Json
+        Assert-NativeExit 'read the original demonstration run'
+        $failoverViewer = & $binary console-grant workflow-demo capacity-reader viewer | ConvertFrom-Json
+        Assert-NativeExit 'grant access to the demonstration runs'
+        & $binary workspace-quota-put workflow-demo 0 2 | Out-Null
+        Assert-NativeExit 'configure the demonstration workspace limit'
+        & $binary queue-quota-put workflow-demo failover 0 1 | Out-Null
+        Assert-NativeExit 'configure the demonstration queue limit'
+        $failoverInputs = Join-Path $fixture 'failover-browser-inputs.json'
+        '{"rows":12,"source":"browser-capacity"}' | Set-Content -LiteralPath $failoverInputs -Encoding ascii
+        $waitingRun = & $binary trigger --revision 1 workflow-demo lease-failover capacity-browser $failoverInputs | ConvertFrom-Json
+        Assert-NativeExit 'create an independent blocked demonstration run'
+        $capacityWorker = & $binary worker-register workflow-demo capacity-worker 1 failover:extract failover:aggregate | ConvertFrom-Json
+        Assert-NativeExit 'register a worker for the blocked demonstration run'
         $processOperator = & $binary console-grant demo purchasing-operator operator | ConvertFrom-Json
         Assert-NativeExit 'create a process console operator'
         $buyer = & $binary console-grant demo purchasing-buyer viewer | ConvertFrom-Json
@@ -987,8 +1001,23 @@ try {
         Assert-NativeExit 'create purchasing manager'
         & $binary process-duty-grant demo purchasing-manager purchasing | Out-Null
         Assert-NativeExit 'assign purchasing duty to manager'
+        $env:WORKFLOW_WORKER_TOKEN = $capacityWorker.token
+        try {
+            $extracted = & $binary worker --once --endpoint $apiOrigin | ConvertFrom-Json
+            Assert-NativeExit 'execute the extract task for the blocked demonstration run'
+        } finally {
+            $env:WORKFLOW_WORKER_TOKEN = $null
+        }
+        $capacityHeaders = @{ Authorization = "Bearer $($capacityWorker.token)" }
+        $liveLease = (Invoke-RestMethod -Method Post -Uri "$apiOrigin/v1/worker/claim" -Headers $capacityHeaders `
+            -ContentType 'application/json' -Body '{"tasks":["aggregate"],"lease_seconds":120}').task
+        if ($extracted.run_id -ne $waitingRun.run.id -or $extracted.node -ne 'extract' -or
+            $liveLease.run_id -ne $waitingRun.run.id -or $liveLease.node -ne 'aggregate') {
+            throw 'The demonstration did not acquire the aggregate lease'
+        }
         $browserConfig = @{ origin = $consoleOrigin; workerOrigin = $apiOrigin; binary = $binary; playwright = $ProcessBrowserModule; chrome = $Chrome;
             operator = $processOperator.token; buyer = $buyer.token; manager = $manager.token; viewer = $viewer.token; evidenceDirectory = $ProcessEvidenceDirectory;
+            failoverViewer = $failoverViewer.token; failoverRun = $failoverDemo.run.id; waitingRun = $waitingRun.run.id;
             rerunParent = $failedRun.run.id; rerunChild = $rerun.run_id; rerunKey = 'inspect-failure' } | ConvertTo-Json -Compress
         $browserOutput = $browserConfig | node (Join-Path $project 'scripts/test-process-console.cjs')
         Assert-NativeExit 'run isolated Chrome acceptance for process console'

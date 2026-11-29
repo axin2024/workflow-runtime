@@ -134,6 +134,7 @@ tbody tr:hover { background: #fbfbff; }
 [data-graph-ref]:target { background: #fff4df; }
 .run-summary, .inline-metadata { display: flex; gap: .7rem 1.15rem; flex-wrap: wrap; }
 .run-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); padding: 13px 18px; }
+.migration-versions { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .backfill-summary { position: sticky; top: 0; z-index: 1; }
 @media (max-width: 465px) {
   .backfill-summary { grid-template-columns: max-content minmax(0,1fr); column-gap: .8rem; }

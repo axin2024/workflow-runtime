@@ -39,23 +39,24 @@
   {{if .Plan}}{{template "rerun-plan" .}}{{end}}
   <section class="panel node-list">
     <div class="panel-head"><h2>节点与尝试</h2><span class="subtle">展开查看输入来源、等待时间与日志</span></div>
-    {{range $detail.Nodes}}<details class="node-detail" id="node-{{.Key}}" tabindex="-1"{{if or (eq .State "failed") (eq .State "action_required")}} open{{end}}>
+    {{range $detail.Nodes}}<details class="node-detail" id="node-{{.Key}}"{{if or (eq .State "failed") (eq .State "action_required")}} open{{end}}>
       <summary><span class="mono">{{.Key}}</span><span class="subtle">{{.Queue}}</span><span class="status {{.State}}">{{status .State}}</span><span>{{len .Attempts}} 次尝试</span></summary>
       <div class="node-content">
         <dl class="inline-metadata"><div><dt>依赖等待</dt><dd>{{duration .DependencyWaitMS}}</dd></div>
           <div><dt>业务操作号</dt><dd class="mono">{{.OperationKey}}</dd></div>
           {{if .FailureCode}}<div><dt>失败代码</dt><dd class="mono">{{deref .FailureCode}}</dd></div>{{end}}</dl>
-        {{if .Dependencies}}<div class="table-wrap"><table class="nested"><thead><tr><th>前置节点</th><th>条件</th><th>判定</th><th>时间 (UTC)</th></tr></thead>
-          <tbody>{{range .Dependencies}}<tr><td>{{.Node}}</td><td>{{.When}}{{if .Branch}} / {{.Branch}}{{end}}</td><td>{{.Reason}}</td><td>{{optionalDate .DecidedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
+        {{if .Dependencies}}<div class="table-wrap"><table class="nested"><thead><tr><th>前置节点</th><th>上游状态</th><th>条件</th><th>判定</th><th>时间 (UTC)</th></tr></thead>
+          <tbody>{{range .Dependencies}}<tr><td><a class="mono" href="#graph-{{.Node}}" data-run-upstream="{{.Node}}">{{.Node}}</a></td><td><span class="status {{.UpstreamState}}">{{status .UpstreamState}}</span></td><td>{{.When}}{{if .Branch}} / {{.Branch}}{{end}}</td><td>{{if eq .Status "waiting"}}等待上游完成{{else}}{{.Reason}}{{end}}</td><td>{{optionalDate .DecidedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
         {{if .Artifact}}<p class="artifact">产物来自 <a href="/runs/{{.Artifact.RunID}}#node-{{.Artifact.Node}}">#{{.Artifact.RunID}} / {{.Artifact.Node}}</a> · 尝试 {{.Artifact.Epoch}}</p><p class="digest mono">{{.Artifact.SHA256}}</p>{{end}}
         {{if .Outputs}}<details><summary>查看输出</summary><pre>{{json .Outputs}}</pre></details>{{end}}
         {{range .Attempts}}
         <article class="attempt">
-          <div class="split"><h3>尝试 {{.Epoch}}</h3><span class="status {{.State}}">{{status .State}}</span></div>
+          <div class="split"><h3>租约代数 {{.Epoch}}</h3><span class="status {{.State}}">{{status .State}}</span></div>
           <dl class="inline-metadata"><div><dt>Worker</dt><dd>{{.Worker}}{{if .Pool}} / {{deref .Pool}}{{end}}</dd></div>
             <div><dt>排队耗时</dt><dd>{{.QueueWaitMS}} ms</dd></div><div><dt>执行耗时</dt><dd>{{duration .ExecutionMS}}</dd></div>
             <div><dt>领取 (UTC)</dt><dd>{{date .StartedAt}}</dd></div><div><dt>租约截止 (UTC)</dt><dd>{{date .LeaseUntil}}</dd></div>
-            <div><dt>结算 (UTC)</dt><dd>{{optionalDate .FinishedAt}}</dd></div></dl>
+            <div><dt>结算 (UTC)</dt><dd>{{optionalDate .FinishedAt}}</dd></div>
+            {{if .FailureCode}}<div><dt>失败代码</dt><dd class="mono">{{deref .FailureCode}}</dd></div>{{end}}</dl>
           {{if .FailureMessage}}<p>{{deref .FailureMessage}}</p>{{end}}
           {{if .LogExcerpt}}<details><summary>日志片段</summary><pre>{{deref .LogExcerpt}}</pre><p class="digest mono">{{deref .LogSHA256}}</p></details>{{end}}
           {{if .LogExpired}}<details><summary>日志已到期 · 待清理</summary><p class="digest mono">{{deref .LogSHA256}}</p></details>{{end}}

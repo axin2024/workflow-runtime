@@ -10,9 +10,10 @@ import (
 
 type DependencyResult struct {
 	workflow.Edge
-	Status    string     `json:"status"`
-	Reason    string     `json:"reason"`
-	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	UpstreamState string     `json:"upstream_state"`
+	Status        string     `json:"status"`
+	Reason        string     `json:"reason"`
+	DecidedAt     *time.Time `json:"decided_at,omitempty"`
 }
 
 type AttemptResult struct {
@@ -76,6 +77,7 @@ func attachExecutionDetails(ctx context.Context, tx *sql.Tx, run Run, graph work
 				readyAt = *decision.DecidedAt
 			}
 			decision.Edge = edge
+			decision.UpstreamState = byKey[edge.Node].State
 			byKey[node.Key].Dependencies = append(byKey[node.Key].Dependencies, decision)
 		}
 		if decided && byKey[node.Key].ReusedFrom == nil {

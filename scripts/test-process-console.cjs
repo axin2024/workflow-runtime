@@ -60,6 +60,51 @@ async function capture(page, name) {
   if (config.evidenceDirectory) await page.screenshot({ path: join(config.evidenceDirectory, name + '.png'), fullPage: true })
 }
 
+async function checkDependenciesAndCapacity(page) {
+  const waitingPath = `/runs/${config.waitingRun}`
+  const completedPath = `/runs/${config.failoverRun}`
+  const report = await page.request.get(waitingPath + '/report.json')
+  assert.equal(report.status(), 200)
+  const { detail } = await report.json()
+  const blocked = detail.nodes.find(node => node.key === 'report')
+  assert.equal(blocked.state, 'waiting')
+  assert.deepEqual(blocked.dependencies.map(edge => [edge.node, edge.upstream_state, edge.status]).sort(),
+    [['aggregate', 'running', 'waiting'], ['inspect', 'ready', 'waiting']])
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/capacity?queue=failover')
+    for (const [title, maximum] of [['工作空间配额', '2'], ['队列配额', '1']]) {
+      const panel = page.locator('section').filter({ has: page.getByRole('heading', {name: title, exact: true}) })
+      assert.deepEqual(await panel.locator('dd').allTextContents().then(values => values.slice(0, 2)), ['1', maximum])
+    }
+    await capture(page, `live-capacity-${width}`)
+    await page.goto(waitingPath)
+    const reportNode = page.locator('#node-report')
+    assert.equal(await reportNode.locator('summary .status').textContent(), '等待依赖')
+    await tabTo(page, reportNode.locator(':scope > summary'), 'Enter')
+    const aggregate = reportNode.getByRole('row').filter({has: page.getByRole('link', {name: 'aggregate', exact: true})})
+    assert.equal(await aggregate.locator('.status').textContent(), '运行中')
+    assert.equal(await aggregate.getByText('等待上游完成', {exact: true}).count(), 1)
+    await capture(page, `blocked-upstream-${width}`)
+    await tabTo(page, aggregate.getByRole('link'), 'Enter')
+    assert.equal(new URL(page.url()).hash, '#graph-aggregate')
+    assert.equal(await page.locator('#graph-aggregate').evaluate(link => link === document.activeElement), true)
+    assert.equal(await page.locator('[data-graph-from="aggregate"][data-graph-to="report"].related.waiting').count(), 1)
+    await page.goto(completedPath)
+    const node = page.locator('#node-aggregate')
+    await tabTo(page, node.locator(':scope > summary'), 'Enter')
+    assert.deepEqual(await node.locator('.attempt h3').allTextContents(), ['租约代数 1', '租约代数 2'])
+    assert.deepEqual(await node.locator('.attempt .status').allTextContents(), ['租约过期', '成功'])
+    assert.equal(await node.getByText('lease_expired', {exact: true}).count(), 1)
+    assert.equal(await node.getByText('worker-a', {exact: true}).count(), 1)
+    assert.equal(await node.getByText('worker-b', {exact: true}).count(), 1)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await capture(page, `lease-takeover-${width}`)
+  }
+  return { waitingRun: config.waitingRun, completedRun: config.failoverRun, widths: [1440, 390],
+    capacity: {workspace: [1, 2], queue: [1, 1]}, upstream: blocked.dependencies, epochs: [1, 2] }
+}
+
 async function checkRerun(page) {
   const parent = `/runs/${config.rerunParent}`
   const child = `/runs/${config.rerunChild}`
@@ -198,12 +243,13 @@ async function checkDesigner(page) {
   return designer
 }
 
-async function publishProcess(page, key, definition) {
+async function publishProcess(page, key, definition, baseline = 0) {
   await page.goto('/process-designer')
   await page.getByLabel('流程键').fill(key)
+  await page.getByLabel('基线版本').fill(String(baseline))
   await page.getByLabel('流程定义 JSON').fill(JSON.stringify(definition))
   await page.getByRole('button', { name: '发布版本' }).click()
-  await page.waitForURL(url => url.pathname === `/processes/${key}` && url.searchParams.get('revision') === '1')
+  await page.waitForURL(url => url.pathname === `/processes/${key}` && url.searchParams.get('revision') === String(baseline + 1))
 }
 
 async function publishAndStart(page, key, definition, businessKey) {
@@ -227,6 +273,75 @@ async function postConnector(path, token, body, key) {
   const response = await fetch(config.workerOrigin + path, { method: 'POST', headers, body: JSON.stringify(body) })
   assert.equal(response.status, 200, path)
   return response.json()
+}
+
+async function checkProcessMigration(page) {
+  const key = 'browser-migration'
+  const definition = step => ({ start: step, steps: [
+    { key: step, kind: 'signal', signal_kind: 'goods_received', after_seconds: 3600, next: 'accepted', on_timeout: 'timed-out' },
+    { key: 'accepted', kind: 'end', result: 'succeeded' }, { key: 'timed-out', kind: 'end', result: 'failed' },
+  ] })
+  async function start(revision, business) {
+    await page.goto(`/processes/${key}?revision=${revision}`)
+    await page.getByLabel('业务键').fill(business)
+    await tabTo(page, page.getByRole('button', {name: '启动实例'}), 'Enter')
+    await page.waitForURL(/\/process-instances\/\d+$/)
+    return Number(new URL(page.url()).pathname.split('/').pop())
+  }
+  await publishProcess(page, key, definition('receipt'))
+  const waiting = await start(1, 'MIGRATE-WAITING')
+  const stale = await start(1, 'MIGRATE-STALE')
+  const original = await getDetail(page, waiting)
+  await publishProcess(page, key, definition('mapped-receipt'), 1)
+  const different = await start(2, 'MIGRATE-ALREADY-NEW')
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/process-migrations')
+  await page.getByLabel('流程键').fill(key)
+  await page.getByLabel('原版本').fill('1')
+  await page.getByLabel('目标版本').fill('2')
+  await page.getByLabel('实例编号').fill(`${waiting}\n${stale}, ${different}`)
+  await page.getByLabel('等待点映射 JSON').fill(JSON.stringify({receipt: 'mapped-receipt'}))
+  await tabTo(page, page.getByRole('button', {name: '预演迁移'}), 'Enter')
+  await page.waitForURL(/\/process-migrations\/\d+$/)
+  const batch = Number(new URL(page.url()).pathname.split('/').pop())
+  const row = id => page.locator(`[data-migration-run="${id}"]`)
+  const versions = page.locator('.migration-versions')
+  for (const version of [1, 2]) {
+    assert.equal(await versions.getByRole('link', {name: `v${version}`, exact: true}).getAttribute('href'), `/processes/${key}?revision=${version}`)
+  }
+  assert.equal(await row(waiting).locator('.status').textContent(), '可迁移')
+  assert.equal(await row(stale).locator('.status').textContent(), '可迁移')
+  assert.equal(await row(different).locator('.status').textContent(), '已跳过')
+  assert.equal(await row(different).getByText('实例不在原版本的可迁移等待状态', {exact: true}).count(), 1)
+  assert.equal((await getDetail(page, waiting)).run.definition_rev, 1)
+  await capture(page, 'process-migration-preview-1440')
+  const grant = await getConnector(key, 'browser-migration-adapter')
+  const consumed = await postConnector(`/process-runs/${stale}/signals`, grant,
+    {event_id: 'migration-state-changed', correlation_key: 'MIGRATE-STALE', kind: 'goods_received', payload: {}}, 'migration-state-changed')
+  assert.equal(consumed.outcome, 'consumed')
+  await page.setViewportSize({width: 390, height: 900})
+  const sourceBox = await versions.getByRole('link', {name: 'v1', exact: true}).boundingBox()
+  const targetBox = await versions.getByRole('link', {name: 'v2', exact: true}).boundingBox()
+  assert.equal(sourceBox.y, targetBox.y)
+  assert.ok(sourceBox.x < targetBox.x)
+  const apply = page.getByRole('button', {name: '执行本批迁移'})
+  await tabTo(page, apply, 'Enter')
+  await row(waiting).getByText('已迁移', {exact: true}).waitFor()
+  assert.equal(await row(stale).getByText('实例状态已变化', {exact: true}).count(), 1)
+  assert.equal(await apply.count(), 0)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  await capture(page, 'process-migration-applied-390')
+  await tabTo(page, row(waiting).getByRole('link'), 'Enter')
+  await page.waitForURL(`**/process-instances/${waiting}`)
+  const final = await getDetail(page, waiting)
+  assert.equal(final.run.definition_rev, 2)
+  assert.equal(final.run.step_key, 'mapped-receipt')
+  assert.equal(final.waits.find(wait => wait.step_key === 'mapped-receipt').deadline, original.waits[0].deadline)
+  const result = JSON.parse((await runCLI(config.binary, ['process-migration-apply', 'demo', String(batch)], {windowsHide: true})).stdout)
+  assert.deepEqual(result.skipped_instances, [stale, different])
+  assert.equal(result.instances.find(instance => instance.run_id === waiting).status, 'migrated')
+  await page.setViewportSize({width: 1440, height: 900})
+  return {batch, migrated: waiting, skipped: result.skipped_instances, widths: [1440, 390]}
 }
 
 async function checkSignal(page) {
@@ -513,6 +628,9 @@ async function checkDelegation(operator, buyer, manager) {
 async function main() {
   const browser = await chromium.launch({ executablePath: config.chrome || undefined, headless: true })
   try {
+    const failoverViewer = await signIn(browser, config.failoverViewer)
+    const runtime = await checkDependenciesAndCapacity(failoverViewer)
+    await failoverViewer.context().close()
     const operator = await signIn(browser, config.operator)
     const buyer = await signIn(browser, config.buyer)
     const manager = await signIn(browser, config.manager)
@@ -523,6 +641,7 @@ async function main() {
     for (const order of ['approval-first', 'timer-first', 'parallel']) records.push(await browserApprovalRace(operator, buyer, order))
     const delegation = await checkDelegation(operator, buyer, manager)
     const signal = await checkSignal(operator)
+    const migration = await checkProcessMigration(operator)
     const compensation = await checkCompensation(operator)
     const processChildren = await checkProcessChildren(operator, viewer)
     const forbidden = await viewer.request.get(`/process-instances/${records[0].id}/report.json`)
@@ -539,8 +658,8 @@ async function main() {
         content: 'main', coldSelector: 'main h1', control: '#process-source',
       })
     }
-    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404,
-      signal, compensation, processChildren, rerun, records, delegation }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), runtime, workflowEditor, designer, a2_http: 422, scope_http: 404,
+      signal, migration, compensation, processChildren, rerun, records, delegation }) + '\n')
   } finally {
     await browser.close()
   }

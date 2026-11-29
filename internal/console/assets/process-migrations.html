@@ -15,15 +15,22 @@
 {{define "process-migration"}}
 {{$batch := .Processes.Migration}}
 <a class="back" href="/process-migrations">← 迁移预演</a>
-<header class="page-head"><div><h1>迁移批次 #{{$batch.ID}}</h1><p>{{$batch.Process}} · v{{$batch.Source}} → v{{$batch.Target}}</p></div>
+<header class="page-head"><div><h1>迁移批次 #{{$batch.ID}}</h1><p>{{$batch.Process}}</p></div>
 {{if not $batch.ApplyAt}}<form method="post" action="/process-migrations/{{$batch.ID}}">
   <input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><button class="primary">执行本批迁移</button>
 </form>{{end}}</header>
+<dl class="panel run-summary migration-versions" aria-label="迁移版本">
+  <div><dt>原版本</dt><dd><a href="/processes/{{$batch.Process}}?revision={{$batch.Source}}">v{{$batch.Source}}</a></dd></div>
+  <div><dt>目标版本</dt><dd><a href="/processes/{{$batch.Process}}?revision={{$batch.Target}}">v{{$batch.Target}}</a></dd></div>
+</dl>
 <dl class="panel run-summary"><div><dt>发起人</dt><dd>{{$batch.PreviewBy}}</dd></div><div><dt>选定实例</dt><dd>{{len $batch.Items}}</dd></div>
   <div><dt>跳过实例</dt><dd>{{len $batch.Skipped}}</dd></div><div><dt>执行时间 UTC</dt><dd>{{optionalDate $batch.ApplyAt}}</dd></div></dl>
 <section class="panel"><div class="panel-head"><h2>迁移明细</h2></div><div class="table-wrap"><table>
   <thead><tr><th>实例</th><th>原等待点</th><th>目标等待点</th><th>状态</th><th>跳过原因</th></tr></thead>
-  <tbody>{{range $batch.Items}}<tr><td><a href="/process-instances/{{.Run}}">#{{.Run}}</a></td><td>{{.OldStep}}{{with .OldWait}} · #{{.}}{{end}}</td>
-    <td>{{.NewStep}}{{with .NewWait}} · #{{.}}{{end}}</td><td>{{.State}}</td><td>{{.Reason}}</td></tr>{{end}}</tbody>
+  <tbody>{{range $batch.Items}}<tr data-migration-run="{{.Run}}"><td>{{if .OldWait}}<a href="/process-instances/{{.Run}}">#{{.Run}}</a>{{else}}#{{.Run}}{{end}}</td>
+    <td>{{if .OldStep}}{{.OldStep}}{{with .OldWait}} · #{{.}}{{end}}{{else}}—{{end}}</td>
+    <td>{{if .NewStep}}{{.NewStep}}{{with .NewWait}} · #{{.}}{{end}}{{else}}—{{end}}</td>
+    <td><span class="status {{.State}}">{{if eq .State "ready"}}可迁移{{else if eq .State "migrated"}}已迁移{{else if eq .State "skipped"}}已跳过{{else}}{{.State}}{{end}}</span></td>
+    <td>{{if eq .Reason "unavailable"}}实例不在原版本的可迁移等待状态{{else if eq .Reason "state_changed"}}实例状态已变化{{else if eq .Reason "missing_mapping"}}未配置等待点映射{{else if eq .Reason "incompatible_wait"}}目标等待点不兼容{{else if .Reason}}{{.Reason}}{{else}}—{{end}}</td></tr>{{end}}</tbody>
 </table></div></section>
 {{end}}

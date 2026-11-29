@@ -164,6 +164,13 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
       editorPreview?.dispatchEvent(new CustomEvent('preview-node-selected', { detail: selected }))
     })
   }
+  for (const link of document.querySelectorAll('[data-run-upstream]')) {
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      selectNode(link.dataset.runUpstream, true)
+    })
+  }
   editorPreview?.addEventListener('editor-node-selected', event => selectNode(event.detail))
   for (const link of graph.querySelectorAll('[data-graph-open-attempt]')) {
     link.addEventListener('click', () => {
@@ -449,7 +456,12 @@ if (editor) {
   refresh()
 }
 
-if (location.hash.startsWith('#node-')) {
+function openLinkedRunNode() {
+  if (!location.hash.startsWith('#node-')) return
   const node = document.getElementById(location.hash.slice(1))
-  if (node instanceof HTMLDetailsElement) node.open = true
+  if (!(node instanceof HTMLDetailsElement)) return
+  node.open = true
+  node.querySelector(':scope > summary')?.focus({ preventScroll: true })
 }
+window.addEventListener('hashchange', openLinkedRunNode)
+openLinkedRunNode()
