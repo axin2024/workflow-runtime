@@ -112,6 +112,7 @@ if (processEditor) {
 }
 
 for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
+  const editorPreview = graph.closest('[data-editor-preview]')
   const nodes = Array.from(graph.querySelectorAll('[data-graph-node]'))
   const controls = graph.querySelectorAll('[data-graph-select]')
   const edges = graph.querySelectorAll('[data-graph-from]')
@@ -134,20 +135,20 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
 
   function selectNode(key, focus = false) {
     const item = nodes.find(node => node.dataset.graphNode === key)
-    if (!item) return
-    selected = key
+    if (!item && !editorPreview) return
+    selected = item ? key : ''
     for (const node of nodes) {
       const current = node === item
       node.querySelector('[data-graph-info]').hidden = !current
       node.querySelector('.graph-node-link').setAttribute('aria-current', String(current))
     }
     for (const control of svg.querySelectorAll('[data-graph-select]')) {
-      control.setAttribute('aria-current', String(control.dataset.graphSelect === key))
+      control.setAttribute('aria-current', String(control.dataset.graphSelect === selected))
     }
     for (const edge of edges) {
-      edge.classList.toggle('related', edge.dataset.graphFrom === key || edge.dataset.graphTo === key)
+      edge.classList.toggle('related', edge.dataset.graphFrom === selected || edge.dataset.graphTo === selected)
     }
-    if (focus) {
+    if (focus && item) {
       const target = item.querySelector('.graph-node-link')
       history.replaceState(null, '', '#' + target.id)
       target.focus({ preventScroll: true })
@@ -159,8 +160,10 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
     control.addEventListener('click', event => {
       event.preventDefault()
       selectNode(control.dataset.graphSelect, true)
+      editorPreview?.dispatchEvent(new CustomEvent('preview-node-selected', { detail: selected }))
     })
   }
+  editorPreview?.addEventListener('editor-node-selected', event => selectNode(event.detail))
   for (const link of graph.querySelectorAll('[data-graph-open-attempt]')) {
     link.addEventListener('click', () => {
       const detail = document.getElementById(link.hash.slice(1))
@@ -299,6 +302,8 @@ if (processDeadlines.length) {
 const editor = document.querySelector('[data-editor]')
 if (editor) {
   const source = editor.querySelector('[data-source]')
+  const form = source.form
+  const preview = document.querySelector('[data-editor-preview]')
   const message = editor.querySelector('[data-editor-message]')
   const graphEditor = editor.querySelector('[data-graph-editor]')
   const workflowKey = editor.querySelector('[data-workflow-key]')
@@ -309,6 +314,7 @@ if (editor) {
   const timeout = editor.querySelector('[data-node-timeout]')
   const depends = editor.querySelector('[data-depends]')
   const maxBytes = 1024 * 1024
+  let selectedKey = location.hash.startsWith('#graph-') ? location.hash.slice(7) : ''
 
   function readDefinition() {
     if (!source.value.trim()) return { key: '', nodes: [] }
@@ -338,12 +344,18 @@ if (editor) {
     depends.replaceChildren(...options)
   }
 
-  function refresh(selected = -1) {
+  function chooseNode(definition, selected) {
+    selectedKey = definition.nodes[selected]?.key ?? ''
+    nodeList.value = String(selected)
+    fillNode(definition, selected)
+    preview?.dispatchEvent(new CustomEvent('editor-node-selected', { detail: selectedKey }))
+  }
+
+  function refresh(preferredKey = selectedKey) {
     try {
       const definition = readDefinition()
       nodeList.replaceChildren(new Option('新增节点', '-1'), ...definition.nodes.map((node, index) => new Option(node.key, String(index))))
-      nodeList.value = String(selected)
-      fillNode(definition, selected)
+      chooseNode(definition, definition.nodes.findIndex(node => node.key === preferredKey))
       graphEditor.hidden = false
     } catch {
       graphEditor.hidden = true
@@ -351,7 +363,13 @@ if (editor) {
   }
 
   source.addEventListener('change', () => refresh())
-  nodeList.addEventListener('change', () => fillNode(readDefinition(), Number(nodeList.value)))
+  nodeList.addEventListener('change', () => chooseNode(readDefinition(), Number(nodeList.value)))
+  preview?.addEventListener('preview-node-selected', event => refresh(event.detail))
+  form.addEventListener('submit', event => {
+    const base = form.getAttribute('action').split('#')[0]
+    form.setAttribute('action', event.submitter?.value === 'validate' && selectedKey
+      ? base + '#graph-' + selectedKey : base)
+  })
   editor.querySelector('[data-import]').addEventListener('change', async event => {
     const file = event.target.files[0]
     if (!file) return
@@ -361,7 +379,7 @@ if (editor) {
     }
     try {
       source.value = await file.text()
-      refresh()
+      refresh('')
       message.textContent = '定义已导入，请提交校验。'
     } catch {
       message.textContent = '无法读取定义文件。'
@@ -413,7 +431,7 @@ if (editor) {
         definition.nodes.push(node)
       }
       source.value = JSON.stringify(definition, null, 2)
-      refresh(old ? selected : definition.nodes.length - 1)
+      refresh(key)
       message.textContent = '定义已更新，请校验并预览。'
     } catch (error) {
       message.textContent = error.message

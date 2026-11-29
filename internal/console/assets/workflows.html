@@ -43,7 +43,8 @@
       <input type="hidden" name="csrf" value="{{.Auth.CSRF}}">
       <div class="fields editor-fields"><label>基础版本<input type="number" name="revision" min="0" value="{{.Revision}}" required></label>
         <label class="file-label">导入定义文件<input type="file" accept=".json,application/json" data-import></label></div>
-      <label>定义 JSON <textarea name="source" rows="17" spellcheck="false" data-source required placeholder='{"key":"daily-dispatch","nodes":[...]}' >{{.Source}}</textarea></label>
+      <div><label for="workflow-source">定义 JSON</label>
+        <textarea id="workflow-source" name="source" rows="17" spellcheck="false" data-source required placeholder='{"key":"daily-dispatch","nodes":[...]}'>{{.Source}}</textarea></div>
       <p class="field-message" data-editor-message aria-live="polite"></p>
       <div class="actions"><button class="secondary" type="submit" name="command" value="validate">校验并预览</button>
         {{if .Auth.CanOperate}}<button class="primary" type="submit" name="command" value="publish">发布版本</button>{{end}}
@@ -52,12 +53,12 @@
     <div class="node-editor" data-graph-editor hidden>
       <h2>编辑节点</h2>
       <div class="fields editor-fields"><label>工作流键<input data-workflow-key placeholder="daily-dispatch"></label>
-        <label>节点<select data-node-list></select></label></div>
+        <div><label for="workflow-node">节点</label><select id="workflow-node" data-node-list></select></div></div>
       <div class="fields"><label>节点键<input data-node-key></label><label>任务类型<input data-node-task></label><label>队列<input data-node-queue></label>
         <label>超时秒数<input type="number" min="1" data-node-timeout></label></div>
       <label>前置节点（默认成功后运行）<select multiple data-depends size="4"></select></label>
       <div class="actions"><button type="button" class="secondary" data-apply-node>写入定义</button></div>
     </div>
   </section>
-  {{if .Diagram.Nodes}}<section class="panel"><div class="panel-head"><h2>已校验的 DAG</h2><span class="subtle">{{len .Diagram.Nodes}} 个节点</span></div>{{template "graph" .}}</section>{{end}}
+  {{if .Diagram.Nodes}}<section class="panel" data-editor-preview><div class="panel-head"><h2>已校验的 DAG</h2><span class="subtle">{{len .Diagram.Nodes}} 个节点</span></div>{{template "graph" .}}</section>{{end}}
 {{end}}

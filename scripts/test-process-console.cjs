@@ -60,7 +60,44 @@ async function capture(page, name) {
   if (config.evidenceDirectory) await page.screenshot({ path: join(config.evidenceDirectory, name + '.png'), fullPage: true })
 }
 
+async function checkWorkflowEditor(page) {
+  const definition = JSON.parse(readFileSync(join(__dirname, '../examples/diamond.json'), 'utf8'))
+  const checks = []
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/editor')
+    const source = page.getByLabel('定义 JSON', { exact: true })
+    const validate = page.getByRole('button', { name: '校验并预览' })
+    const nodeKey = page.getByLabel('节点键', { exact: true })
+    const selectedNode = key => page.locator(`#graph-${key}[aria-current="true"]`)
+    await source.fill(JSON.stringify(definition))
+    await tabTo(page, validate, 'Enter')
+    await page.getByRole('heading', { name: '已校验的 DAG' }).waitFor()
+
+    const graphControl = width === 390 ? page.locator('#graph-report') : page.locator('svg [data-graph-select="report"]')
+    await tabTo(page, graphControl, 'Enter')
+    assert.equal(await nodeKey.inputValue(), 'report')
+    await selectedNode('report').waitFor()
+
+    await source.fill(JSON.stringify({ ...definition, nodes: [...definition.nodes].reverse() }))
+    await page.keyboard.press('Tab')
+    assert.equal(await nodeKey.inputValue(), 'report')
+    await selectedNode('report').waitFor()
+
+    await page.getByLabel('节点', { exact: true }).selectOption({ label: 'extract' })
+    await selectedNode('extract').waitFor()
+    await tabTo(page, validate, 'Enter')
+    await page.waitForURL(url => url.pathname === '/editor' && url.hash === '#graph-extract')
+    await selectedNode('extract').waitFor()
+    assert.equal(await nodeKey.inputValue(), 'extract')
+    await capture(page, `workflow-editor-selection-${width}`)
+    checks.push({ width, graph_node: 'report', retained_after_reordering: true, revalidated_node: 'extract' })
+  }
+  return checks
+}
+
 async function checkDesigner(page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/process-designer')
   await page.getByLabel('流程键').fill('browser-purchasing')
   await page.getByLabel('导入 JSON 文件').setInputFiles({
@@ -309,6 +346,7 @@ async function main() {
     const operator = await signIn(browser, config.operator)
     const buyer = await signIn(browser, config.buyer)
     const viewer = await signIn(browser, config.viewer)
+    const workflowEditor = await checkWorkflowEditor(operator)
     const designer = await checkDesigner(operator)
     const records = []
     for (const order of ['approval-first', 'timer-first', 'parallel']) records.push(await browserApprovalRace(operator, buyer, order))
@@ -327,7 +365,7 @@ async function main() {
         content: 'main', coldSelector: 'main h1', control: '#process-source',
       })
     }
-    process.stdout.write(JSON.stringify({ browser: browser.version(), designer, a2_http: 422, scope_http: 404, signal, compensation, records }) + '\n')
+    process.stdout.write(JSON.stringify({ browser: browser.version(), workflowEditor, designer, a2_http: 422, scope_http: 404, signal, compensation, records }) + '\n')
   } finally {
     await browser.close()
   }
