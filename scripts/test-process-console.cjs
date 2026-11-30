@@ -437,8 +437,34 @@ async function checkCompensation(page) {
     await page.locator(`#action-${reserved.action_id}`).getByText(original, { exact: true }).waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
   }
+  await page.setViewportSize({ width: 390, height: 760 })
+  const action = page.locator(`#action-${release.action_id}`)
+  const receipt = 'confirmed-release-browser'
+  const reason = 'The supplier verified the reservation was released.'
+  await action.getByLabel('核对结果').selectOption('applied')
+  await action.getByLabel('外部回执').fill(receipt)
+  await action.getByLabel('查证依据').fill(reason)
+  await action.getByLabel('证据 JSON').fill(JSON.stringify({supplier_ticket: 'T18'}))
+  const submitted = page.waitForResponse(response => response.request().method() === 'POST' &&
+    new URL(response.url()).pathname === `/process-actions/${release.action_id}/resolve`)
+  await tabTo(page, action.getByRole('button', { name: '登记处置', exact: true }), 'Enter')
+  assert.equal((await submitted).status(), 303)
+  await action.getByText(receipt, {exact: true}).waitFor()
+  await capture(page, 'resolved-compensation-390')
+  const detail = await getDetail(page, id)
+  const resolution = detail.actions.find(item => item.action_id === release.action_id)
+  const event = detail.events.find(item => item.kind === 'action_reconciled' && item.details.action_id === release.action_id)
+  assert.equal(resolution.status, 'succeeded')
+  assert.equal(resolution.original_receipt, original)
+  assert.equal(resolution.external_receipt, receipt)
+  assert.equal(resolution.operation_key, release.operation_key)
+  assert.equal(resolution.resolution, 'applied')
+  assert.equal(event.actor, 'purchasing-operator')
+  assert.equal(event.details.reason, reason)
+  assert.deepEqual(event.details.evidence, {supplier_ticket: 'T18'})
   await page.setViewportSize({ width: 1440, height: 900 })
-  return { id, action: release.action_id, original_action: reserved.action_id, original_receipt: original }
+  return { id, action: release.action_id, original_action: reserved.action_id, original_receipt: original,
+    receipt, resolution: resolution.resolution, actor: event.actor }
 }
 
 async function getDetail(page, id) {
