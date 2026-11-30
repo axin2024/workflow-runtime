@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/axin2024/workflow-runtime/internal/process"
@@ -21,6 +22,8 @@ type ProcessSignalInput struct {
 }
 
 type ProcessFieldError struct{ Field string }
+
+var errStoredSignalConflict = fmt.Errorf("stored signal conflict: %w", ErrProcessConflict)
 
 func (e *ProcessFieldError) Error() string { return "invalid " + e.Field }
 func (e *ProcessFieldError) Unwrap() error { return ErrInvalidProcess }
@@ -110,14 +113,30 @@ func (s *Store) submitProcessSignal(ctx context.Context, scope Scope, processKey
 	if processKey != "" && run.Key != processKey {
 		return out, ErrNotFound
 	}
-	out, err = readProcessSignal(tx.QueryRowContext(ctx, `SELECT `+processSignalColumns+`
+	out, err = submitProcessSignalInTx(ctx, tx, run, scope.Actor, request, input, digest)
+	if err != nil && !errors.Is(err, errStoredSignalConflict) {
+		return out, err
+	}
+	if commitErr := tx.Commit(); commitErr != nil {
+		return out, commitErr
+	}
+	if errors.Is(err, errStoredSignalConflict) {
+		return out, ErrProcessConflict
+	}
+	return out, nil
+}
+
+func submitProcessSignalInTx(ctx context.Context, tx *sql.Tx, run ProcessRun, actor, request string, input ProcessSignalInput, digest [32]byte) (SignalReceipt, error) {
+	payload := input.Payload
+	workspace := run.workspace
+	out, err := readProcessSignal(tx.QueryRowContext(ctx, `SELECT `+processSignalColumns+`
 		FROM process_signal_requests k JOIN process_signals s ON s.id=k.signal_id
 		WHERE k.workspace_id=? AND k.run_id=? AND k.request_key=?`, run.workspace, run.ID, request))
 	if err == nil {
 		if !bytes.Equal(out.digest, digest[:]) {
-			return out, commitProcessSignalConflict(ctx, tx, run, scope.Actor, request, input.Event, digest, out.ID)
+			return out, recordProcessSignalConflict(ctx, tx, run, actor, request, input.Event, digest, out.ID)
 		}
-		return out, tx.Commit()
+		return out, nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return out, err
@@ -125,12 +144,12 @@ func (s *Store) submitProcessSignal(ctx context.Context, scope Scope, processKey
 	out, err = processSignalByEvent(ctx, tx, run, input.Event)
 	if err == nil {
 		if !bytes.Equal(out.digest, digest[:]) {
-			return out, commitProcessSignalConflict(ctx, tx, run, scope.Actor, request, input.Event, digest, out.ID)
+			return out, recordProcessSignalConflict(ctx, tx, run, actor, request, input.Event, digest, out.ID)
 		}
 		if err = addProcessSignalKey(ctx, tx, run, request, out.ID); err != nil {
 			return out, err
 		}
-		return out, tx.Commit()
+		return out, nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return out, err
@@ -168,7 +187,7 @@ func (s *Store) submitProcessSignal(ctx context.Context, scope Scope, processKey
 	result, err := tx.ExecContext(ctx, `INSERT INTO process_signals
 		(workspace_id,run_id,event_key,request_key,correlation_key,kind,actor,payload,payload_hash,outcome,expires_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,TIMESTAMPADD(DAY,7,UTC_TIMESTAMP(6)))`,
-		run.workspace, run.ID, input.Event, request, input.Correlation, input.Kind, scope.Actor, payload, digest[:], outcome)
+		run.workspace, run.ID, input.Event, request, input.Correlation, input.Kind, actor, payload, digest[:], outcome)
 	if err != nil {
 		return out, err
 	}
@@ -179,7 +198,7 @@ func (s *Store) submitProcessSignal(ctx context.Context, scope Scope, processKey
 	if err = addProcessSignalKey(ctx, tx, run, request, signalID); err != nil {
 		return out, err
 	}
-	if err = processEvent(ctx, tx, run, scope.Actor, "signal_received", request,
+	if err = processEvent(ctx, tx, run, actor, "signal_received", request,
 		map[string]any{"receipt_id": signalID, "event_id": input.Event, "outcome": outcome}); err != nil {
 		return out, err
 	}
@@ -192,11 +211,7 @@ func (s *Store) submitProcessSignal(ctx context.Context, scope Scope, processKey
 			return out, err
 		}
 	}
-	out, err = processSignalByEvent(ctx, tx, run, input.Event)
-	if err != nil {
-		return out, err
-	}
-	return out, tx.Commit()
+	return processSignalByEvent(ctx, tx, run, input.Event)
 }
 
 func addProcessSignalKey(ctx context.Context, tx *sql.Tx, run ProcessRun, request string, id int64) error {
@@ -205,15 +220,12 @@ func addProcessSignalKey(ctx context.Context, tx *sql.Tx, run ProcessRun, reques
 	return err
 }
 
-func commitProcessSignalConflict(ctx context.Context, tx *sql.Tx, run ProcessRun, actor, request, event string, digest [32]byte, prior int64) error {
+func recordProcessSignalConflict(ctx context.Context, tx *sql.Tx, run ProcessRun, actor, request, event string, digest [32]byte, prior int64) error {
 	if err := processEvent(ctx, tx, run, actor, "signal_conflict", request,
 		map[string]any{"receipt_id": prior, "event_id": event, "attempted_sha256": hex.EncodeToString(digest[:])}); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return ErrProcessConflict
+	return errStoredSignalConflict
 }
 
 func matchPendingProcessSignal(ctx context.Context, tx *sql.Tx, run *ProcessRun, def process.Definition, wait ProcessWait) error {

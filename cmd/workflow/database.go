@@ -63,7 +63,7 @@ func runDatabaseCommand(ctx context.Context, args []string, out io.Writer) error
 		}
 	case "console-grant":
 		if len(args) != 4 {
-			return errors.New("usage: workflow console-grant WORKSPACE ACTOR author|operator|viewer")
+			return errors.New("usage: workflow console-grant WORKSPACE ACTOR author|operator|viewer|admin")
 		}
 		scope.Actor = args[2]
 		operation = func(db *store.Store) (any, error) {

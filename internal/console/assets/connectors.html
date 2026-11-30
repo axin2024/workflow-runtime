@@ -1,0 +1,54 @@
+{{define "connector-catalog"}}
+<header class="page-head"><div><h1>连接器目录</h1><p>按流程登记事件来源、目标服务和允许外发的字段。</p></div></header>
+{{with .Connectors.Registration}}<section class="panel padded" aria-labelledby="new-intake-token"><h2 id="new-intake-token">{{.Key}} 的入站凭据</h2><p>入站凭据只在注册成功时显示。</p><p class="digest mono" data-intake-token>{{.Token}}</p></section>{{end}}
+{{with .Connectors.Probe}}<section class="panel padded" aria-live="polite"><h2>连接检查</h2><p>握手 {{if .Handshake}}通过{{else}}失败{{end}} · 查单 {{if .Lookup}}通过{{else}}未通过{{end}}</p></section>{{end}}
+<section class="panel padded"><h2>新增连接器</h2>
+<form method="post" action="/connector-catalog" class="form-stack">
+  <input type="hidden" name="csrf" value="{{.Auth.CSRF}}">
+  <div class="fields"><label>流程键<input name="process" required maxlength="64"></label><label>连接器键<input name="key" required maxlength="64"></label><label>允许的事件来源<input name="source" required maxlength="64"></label></div>
+  <div class="fields"><label>目标服务地址<input name="target" type="url" required maxlength="512" placeholder="https://warehouse.example"></label><label>凭据引用<input name="credential_ref" required maxlength="64" placeholder="warehouse"></label></div>
+  <label>操作与允许字段 JSON<textarea name="operations" rows="3" required spellcheck="false">{}</textarea></label>
+  <div class="actions"><button class="primary">登记连接器</button></div>
+</form></section>
+<section class="panel"><div class="panel-head"><h2>已登记</h2></div>
+{{range .Connectors.Entries}}<article class="padded compact" data-connector-id="{{.ID}}"><div class="split"><h3>{{.Process}} / {{.Key}}</h3><span class="status">{{if .Enabled}}已启用{{else}}已停用{{end}}</span></div>
+  <dl class="inline-metadata"><div><dt>来源</dt><dd>{{.Source}}</dd></div><div><dt>目标</dt><dd class="mono digest">{{.Target}}</dd></div><div><dt>凭据引用</dt><dd><code>{{.CredentialRef}}</code></dd></div></dl>
+  <details><summary>允许的操作与字段</summary><pre>{{json .Operations}}</pre></details>
+  <details><summary>运行时凭据变量</summary><p class="mono digest">{{.SecretVariable}}</p></details>
+  <form method="post" action="/connector-catalog/{{.ID}}" class="actions"><input type="hidden" name="csrf" value="{{$.Auth.CSRF}}">
+    <a class="button secondary" href="/connector-events?connector={{.ID}}">事件回执</a>
+    {{if .Enabled}}<button class="secondary" name="action" value="probe">测试握手和查单</button><button class="secondary" name="action" value="disable">停用</button>
+    {{else}}<button class="secondary" name="action" value="enable">启用</button>{{end}}</form>
+</article>{{else}}<p class="padded subtle">当前工作空间还没有连接器。</p>{{end}}</section>
+{{if .Next}}<a class="button secondary" href="{{.Next}}">下一页</a>{{end}}
+{{end}}
+
+{{define "connector-events"}}
+<header class="page-head"><div><h1>连接器事件</h1><p>按来源事件号查询校验、匹配及消费结果。</p></div></header>
+<section class="panel padded"><form method="get" action="/connector-events" class="fields">
+  {{if .Connectors.Selected}}<input type="hidden" name="connector" value="{{.Connectors.Selected}}">{{end}}
+  <label>原事件号<input name="event" value="{{.Connectors.Query}}" maxlength="128"></label>
+  <label>结果<select name="status"><option value="">全部</option>
+    <option value="triggered"{{if eq .Connectors.Status "triggered"}} selected{{end}}>已触发</option>
+    <option value="signaled"{{if eq .Connectors.Status "signaled"}} selected{{end}}>已入信号</option>
+    <option value="unmatched"{{if eq .Connectors.Status "unmatched"}} selected{{end}}>失配</option>
+    <option value="duplicate"{{if eq .Connectors.Status "duplicate"}} selected{{end}}>重复</option>
+    <option value="conflict"{{if eq .Connectors.Status "conflict"}} selected{{end}}>内容冲突</option>
+    <option value="invalid"{{if eq .Connectors.Status "invalid"}} selected{{end}}>不合规</option>
+    <option value="blocked"{{if eq .Connectors.Status "blocked"}} selected{{end}}>待核对</option>
+  </select></label><div><button class="primary">查询事件</button></div></form></section>
+<section class="panel"><div class="panel-head"><h2>接收回执</h2></div>
+{{range .Connectors.Events}}<article class="padded compact" data-event="{{.Event}}"><div class="split"><h3>{{.Event}}</h3><span class="status">{{.State}}</span></div>
+  <p>{{.Process}} / {{.ConnectorKey}} · {{.Source}} / {{.Type}} · {{date .Received}} UTC</p>
+  <dl class="inline-metadata"><div><dt>判定</dt><dd>{{.Detail}}</dd></div><div><dt>接收 / 冲突</dt><dd>{{.Deliveries}} / {{.Conflicts}}</dd></div>
+    <div><dt>映射</dt><dd>{{with .Revision}}v{{.}}{{end}}{{range .Fields}} <code>{{.}}</code>{{end}}</dd></div>
+    {{with .Run}}<div><dt>流程实例</dt><dd><a href="/process-instances/{{.}}">#{{.}}</a></dd></div>{{end}}
+    {{with .SignalOutcome}}<div><dt>信号消费</dt><dd>{{.}}</dd></div>{{end}}
+  </dl>
+</article>{{else}}<p class="padded subtle">未找到匹配的接收回执。</p>{{end}}</section>
+{{with .Connectors.Pending}}<section class="panel"><div class="panel-head"><h2>出站待核对与阻断</h2></div>
+{{range .}}<article class="padded compact"><div class="split"><h3><a href="/process-instances/{{.Run}}#action-{{.ID}}">{{.Operation}} · 实例 #{{.Run}}</a></h3>
+  <span class="status">{{if eq .Reason "connector_disabled"}}连接器已停用{{else}}待核对{{end}}</span></div>
+  <p>{{.Process}} / {{.Connector}}</p><p class="mono digest">{{.Key}}</p></article>{{end}}
+</section>{{end}}
+{{end}}

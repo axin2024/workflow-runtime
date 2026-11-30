@@ -30,6 +30,8 @@
       <a href="/workflows"{{if eq .Section "workflows" "workflow" "schedules" "schedule"}} aria-current="page"{{end}}><span aria-hidden="true">◇</span>工作流</a>
       <a href="/processes"{{if eq .Section "processes" "process-version" "process-editor" "process-instance" "process-migration-editor" "process-migration"}} aria-current="page"{{end}}><span aria-hidden="true">⇥</span>业务流程</a>
       <a href="/process-tasks"{{if eq .Section "process-tasks"}} aria-current="page"{{end}}><span aria-hidden="true">☷</span>人工待办</a>
+      {{if .Auth.CanManageConnectors}}<a href="/connector-catalog"{{if eq .Section "connector-catalog"}} aria-current="page"{{end}}><span aria-hidden="true">⊙</span>连接器目录</a>{{end}}
+      {{if .Auth.CanOperate}}<a href="/connector-events"{{if eq .Section "connector-events"}} aria-current="page"{{end}}><span aria-hidden="true">⇄</span>连接器事件</a>{{end}}
       <a href="/backfills"{{if eq .Section "backfills" "backfill"}} aria-current="page"{{end}}><span aria-hidden="true">↺</span>历史补跑</a>
       <a href="/capacity"{{if eq .Section "capacity"}} aria-current="page"{{end}}><span aria-hidden="true">▤</span>执行配额</a>
       {{if .Auth.CanOperate}}<a href="/retention"{{if eq .Section "retention"}} aria-current="page"{{end}}><span aria-hidden="true">◫</span>日志保留</a>{{end}}
@@ -60,6 +62,8 @@
     {{if eq .Section "process-tasks"}}{{template "process-tasks" .}}{{end}}
     {{if eq .Section "process-migration-editor"}}{{template "process-migration-editor" .}}{{end}}
     {{if eq .Section "process-migration"}}{{template "process-migration" .}}{{end}}
+    {{if eq .Section "connector-catalog"}}{{template "connector-catalog" .}}{{end}}
+    {{if eq .Section "connector-events"}}{{template "connector-events" .}}{{end}}
   </main>
 {{end}}
 </body>

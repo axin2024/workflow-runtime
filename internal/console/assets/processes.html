@@ -58,6 +58,11 @@
         <p class="subtle" data-process-step-message role="status"></p>
       </section>
     </div>
+    <details><summary>连接器映射及参数</summary>
+      <p>定义的 events 包含连接器、事件类型、关联字段、可选 signal 和映射字段。动作节点的 connector 配置目标连接器、超时、尝试上限和外发参数。</p>
+      <pre>{"events":[{"connector":"warehouse","type":"opened","business_field":"case","fields":{"quantity":"amount"}}]}</pre>
+      <pre>{"connector":{"key":"warehouse","timeout_seconds":3,"max_attempts":2,"arguments":{"quantity":"quantity"}}}</pre>
+    </details>
     <span class="subtle" data-process-message role="status" hidden></span>
     <div class="actions"><button class="secondary" name="intent" value="preview">检查并预览</button>
       <button class="primary" name="intent" value="publish">发布版本</button></div>
@@ -69,12 +74,18 @@
 {{end}}
 
 {{define "process-preview"}}
+{{with .Processes.Version.Definition.Events}}
+<section class="panel padded" aria-label="事件匹配预演"><h2>事件匹配预演 · v{{$.Processes.Version.Revision}}</h2>
+  <ul>{{range .}}<li><code>{{.Connector}} / {{.EventType}}</code> · 关联字段 <code>{{.Business}}</code> ·
+    {{if .Signal}}现有实例信号 <code>{{.Signal}}</code>{{else}}从 <code>{{$.Processes.Version.Definition.Start}}</code> 启动{{end}}
+    {{range $target,$source := .Fields}} · <code>{{$source}} → {{$target}}</code>{{end}}</li>{{end}}</ul>
+</section>{{end}}
 <section class="panel"><div class="panel-head"><h2>流程图</h2></div>{{template "graph" .}}</section>
 <section class="panel"><div class="panel-head"><h2>节点与出口</h2></div>
   <div class="table-wrap"><table><thead><tr><th>节点</th><th>类型</th><th>继续</th><th>超时</th><th>失败或驳回</th><th>操作</th><th>补偿</th></tr></thead><tbody>
   {{range .Processes.Version.Definition.Steps}}<tr><td class="mono">{{.Key}}</td><td>{{.Kind}}</td><td>{{.Next}}</td>
     <td>{{.OnTimeout}}{{if .AfterSeconds}}<small class="subcell">{{.AfterSeconds}} 秒</small>{{end}}</td><td>{{.OnFailure}}</td>
-    <td>{{.Operation}}{{range .Children}}<span class="subcell">{{.Process}} v{{.Revision}}</span>{{end}}</td><td>{{.Compensation}}</td></tr>{{end}}
+    <td>{{.Operation}}{{with .Connector}}<span class="subcell">{{.Key}} · {{.Timeout}} 秒 · 最多 {{.Attempts}} 次</span>{{end}}{{range .Children}}<span class="subcell">{{.Process}} v{{.Revision}}</span>{{end}}</td><td>{{.Compensation}}</td></tr>{{end}}
   </tbody></table></div>
 </section>
 {{end}}

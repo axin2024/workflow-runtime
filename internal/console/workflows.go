@@ -48,6 +48,7 @@ type page struct {
 	Capacity        *capacityPage
 	Retention       *store.LogRetentionReport
 	Processes       *processPage
+	Connectors      *connectorPage
 }
 
 func (s server) workflows(w http.ResponseWriter, r *http.Request, auth session) {

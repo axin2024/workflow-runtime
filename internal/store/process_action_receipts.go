@@ -40,6 +40,9 @@ func (s *Store) ReportProcessAction(ctx context.Context, scope Scope, processKey
 	report.Evidence = evidence
 	return s.recordProcessActionInput(ctx, scope, processKey, operation, id, request, "adapter", report,
 		func(tx *sql.Tx, run *ProcessRun, action ProcessAction) error {
+			if action.ConnectorID != nil {
+				return ErrNotFound
+			}
 			var now time.Time
 			if err := tx.QueryRowContext(ctx, `SELECT UTC_TIMESTAMP(6)`).Scan(&now); err != nil {
 				return err

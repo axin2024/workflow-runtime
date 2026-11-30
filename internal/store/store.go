@@ -115,7 +115,9 @@ func (s *Store) CreateWorkspace(ctx context.Context, key string) error {
 	return tx.Commit()
 }
 
-func workspaceID(ctx context.Context, tx *sql.Tx, key string) (int64, error) {
+func workspaceID(ctx context.Context, tx interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, key string) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM workspaces WHERE workspace_key = ?`, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

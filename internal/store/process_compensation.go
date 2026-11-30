@@ -89,8 +89,9 @@ func queueProcessReversal(ctx context.Context, tx *sql.Tx, run ProcessRun, actio
 	digest := sha256.Sum256(fmt.Appendf(nil, "workflow-compensation-v1\x00%s\x00%s", action.key, action.receipt))
 	key := fmt.Sprintf("undo-%x", digest)
 	result, err := tx.ExecContext(ctx, `INSERT INTO process_actions
-		(workspace_id,run_id,step_key,iteration,direction,original_id,operation_name,operation_key)
-		VALUES (?,?,?,?,'reverse',?,?,?)`, run.workspace, run.ID, action.step, action.iteration, action.id, action.operation, key)
+		(workspace_id,run_id,step_key,iteration,direction,original_id,operation_name,operation_key,connector_id,connector_binding)
+		SELECT workspace_id,run_id,step_key,iteration,'reverse',id,?,?,connector_id,connector_binding FROM process_actions
+		WHERE workspace_id=? AND id=?`, action.operation, key, run.workspace, action.id)
 	if err != nil {
 		return err
 	}

@@ -61,7 +61,11 @@ func (s *Store) ProcessDefinitions(ctx context.Context, scope Scope, after strin
 }
 
 func (s *Store) CheckProcessDefinition(ctx context.Context, scope Scope, def process.Definition) ([]process.Diagnostic, error) {
-	if scope.validate() != nil {
+	return s.CheckNamedProcessDefinition(ctx, scope, "", def)
+}
+
+func (s *Store) CheckNamedProcessDefinition(ctx context.Context, scope Scope, key string, def process.Definition) ([]process.Diagnostic, error) {
+	if scope.validate() != nil || (key != "" && !process.ValidKey(key)) {
 		return nil, ErrInvalidProcess
 	}
 	if diagnostics := def.Validate(); len(diagnostics) != 0 {
@@ -79,6 +83,13 @@ func (s *Store) CheckProcessDefinition(ctx context.Context, scope Scope, def pro
 	diagnostics, err := validateProcessChildren(ctx, tx, workspace, def)
 	if err != nil {
 		return nil, err
+	}
+	if key != "" {
+		connectors, err := validateProcessConnectorBindings(ctx, tx, workspace, key, def)
+		if err != nil {
+			return nil, err
+		}
+		diagnostics = append(diagnostics, connectors...)
 	}
 	return diagnostics, tx.Commit()
 }

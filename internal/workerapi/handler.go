@@ -51,6 +51,9 @@ func Handler(backend Backend, logger *log.Logger) http.Handler {
 	if processBackend, ok := backend.(processConnectorBackend); ok {
 		registerProcessConnectors(mux, processBackend, logger)
 	}
+	if catalogBackend, ok := backend.(eventConnectorBackend); ok {
+		registerConnectorEvents(mux, catalogBackend, logger)
+	}
 	return mux
 }
 

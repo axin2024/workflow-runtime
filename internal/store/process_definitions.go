@@ -90,6 +90,11 @@ func (s *Store) PublishProcess(ctx context.Context, scope Scope, key string, exp
 	if err != nil {
 		return out, err
 	}
+	connectorDiagnostics, err := validateProcessConnectorBindings(ctx, tx, workspace, key, definition)
+	if err != nil {
+		return out, err
+	}
+	diagnostics = append(diagnostics, connectorDiagnostics...)
 	if len(diagnostics) != 0 {
 		return out, &ProcessValidationError{Diagnostics: diagnostics}
 	}

@@ -16,6 +16,7 @@ const (
 	ConsoleAuthor          ConsoleRole = "author"
 	ConsoleOperator        ConsoleRole = "operator"
 	ConsoleViewer          ConsoleRole = "viewer"
+	ConsoleAdmin           ConsoleRole = "admin"
 	ConsoleSessionLifetime             = 8 * time.Hour
 )
 
@@ -38,8 +39,8 @@ func (s *Store) GrantConsole(ctx context.Context, scope Scope, role ConsoleRole)
 	if err := scope.validate(); err != nil {
 		return ConsoleGrant{}, err
 	}
-	if role != ConsoleAuthor && role != ConsoleOperator && role != ConsoleViewer {
-		return ConsoleGrant{}, errors.New("console role must be author, operator, or viewer")
+	if role != ConsoleAuthor && role != ConsoleOperator && role != ConsoleViewer && role != ConsoleAdmin {
+		return ConsoleGrant{}, errors.New("console role must be author, operator, viewer, or admin")
 	}
 	token, digest := newToken()
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})

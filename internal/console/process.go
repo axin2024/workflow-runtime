@@ -140,7 +140,7 @@ func (s server) processDesign(w http.ResponseWriter, r *http.Request, auth sessi
 		s.render(w, http.StatusUnprocessableEntity, data)
 		return
 	}
-	values.Diagnostics, err = s.db.CheckProcessDefinition(r.Context(), auth.Scope, def)
+	values.Diagnostics, err = s.db.CheckNamedProcessDefinition(r.Context(), auth.Scope, values.Key, def)
 	if err != nil {
 		s.processProblem(w, r, err)
 		return

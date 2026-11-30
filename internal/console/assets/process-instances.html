@@ -33,6 +33,14 @@
   {{range .Processes.Actions}}
   <div class="padded compact" id="action-{{.ID}}" tabindex="-1" data-action-id="{{.ID}}" data-graph-ref="{{.Step}}" data-graph-description="{{if eq .Direction "reverse"}}补偿{{else}}外部操作{{end}} #{{.ID}} · {{.Status}}"><div class="split"><h3>{{.Operation}} <small>#{{.ID}} · {{if eq .Direction "reverse"}}补偿{{else}}执行{{end}}</small></h3><span class="status {{.Status}}">{{.Status}}</span></div>
     <p class="digest mono">{{.Key}}</p>
+    {{if .ConnectorID}}<p class="subtle">连接器 #{{.ConnectorID}} · 已尝试 {{.ConnectorAttempts}} 次
+      {{if eq .ConnectorHold "connector_disabled"}} · 连接器已停用，投递阻断{{else if eq .ConnectorHold "lookup_unconfirmed"}} · 待核对，查单结果未确认{{else if .ConnectorHold}} · {{.ConnectorHold}}{{end}}
+    </p>{{end}}
+    {{if and $.Auth.CanOperate .ConnectorID (eq .Status "unknown") (ne .ConnectorHold "connector_disabled")}}
+    <form method="post" action="/process-actions/{{.ID}}/lookup" class="actions">
+      <input type="hidden" name="csrf" value="{{$.Auth.CSRF}}"><input type="hidden" name="run" value="{{$run.ID}}">
+      <button class="secondary">按原操作号重新查单</button>
+    </form>{{end}}
     <dl class="inline-metadata"><div><dt>原操作回执</dt><dd>{{deref .OriginalReceipt}}{{with .OriginalID}} <a href="#action-{{.}}">原操作 #{{.}}</a>{{end}}</dd></div><div><dt>本操作回执</dt><dd>{{deref .ExternalReceipt}}</dd></div>
       <div><dt>处置人</dt><dd>{{deref .ResolutionOwner}}</dd></div><div><dt>处置结果</dt><dd>{{deref .Resolution}}</dd></div></dl>
     {{if and $.Auth.CanOperate (eq .Status "unknown") (eq (deref .ResolutionOwner) $.Auth.Actor)}}

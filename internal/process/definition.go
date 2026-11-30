@@ -28,26 +28,28 @@ var key = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 func ValidKey(value string) bool { return key.MatchString(value) }
 
 type Definition struct {
-	Start      string   `json:"start"`
-	Operations []string `json:"operations"`
-	Steps      []Step   `json:"steps"`
+	Start      string         `json:"start"`
+	Operations []string       `json:"operations"`
+	Steps      []Step         `json:"steps"`
+	Events     []EventMapping `json:"events,omitempty"`
 }
 
 type Step struct {
-	Key           string  `json:"key"`
-	Kind          string  `json:"kind"`
-	Next          string  `json:"next,omitempty"`
-	OnTimeout     string  `json:"on_timeout,omitempty"`
-	OnFailure     string  `json:"on_failure,omitempty"`
-	AfterSeconds  int     `json:"after_seconds,omitempty"`
-	SignalKind    string  `json:"signal_kind,omitempty"`
-	Role          string  `json:"role,omitempty"`
-	Operation     string  `json:"operation,omitempty"`
-	Compensation  string  `json:"compensation,omitempty"`
-	Children      []Child `json:"children,omitempty"`
-	Successes     int     `json:"successes,omitempty"`
-	CancelWaiting bool    `json:"cancel_waiting_children,omitempty"`
-	Result        string  `json:"result,omitempty"`
+	Key           string         `json:"key"`
+	Kind          string         `json:"kind"`
+	Next          string         `json:"next,omitempty"`
+	OnTimeout     string         `json:"on_timeout,omitempty"`
+	OnFailure     string         `json:"on_failure,omitempty"`
+	AfterSeconds  int            `json:"after_seconds,omitempty"`
+	SignalKind    string         `json:"signal_kind,omitempty"`
+	Role          string         `json:"role,omitempty"`
+	Operation     string         `json:"operation,omitempty"`
+	Compensation  string         `json:"compensation,omitempty"`
+	Connector     *ActionBinding `json:"connector,omitempty"`
+	Children      []Child        `json:"children,omitempty"`
+	Successes     int            `json:"successes,omitempty"`
+	CancelWaiting bool           `json:"cancel_waiting_children,omitempty"`
+	Result        string         `json:"result,omitempty"`
 }
 
 type Child struct {
@@ -144,6 +146,9 @@ func (d Definition) Validate() []Diagnostic {
 			}
 		}
 		validWait := step.AfterSeconds > 0 && step.AfterSeconds <= MaxWaitSeconds
+		if step.Connector != nil && (step.Kind != Action || !step.Connector.Valid()) {
+			report(path+".connector", "invalid_action_connector")
+		}
 		switch step.Kind {
 		case Signal, Approval:
 			if step.Next == "" || step.OnTimeout == "" || !validWait {
@@ -186,6 +191,9 @@ func (d Definition) Validate() []Diagnostic {
 		default:
 			report(path+".kind", "unsupported_step_kind")
 		}
+	}
+	for _, diagnostic := range d.validateEventMappings() {
+		diagnostics = append(diagnostics, diagnostic)
 	}
 	if len(diagnostics) != 0 {
 		return diagnostics

@@ -39,8 +39,9 @@ type session struct {
 	CSRF  string
 }
 
-func (s session) CanAuthor() bool  { return s.Role == store.ConsoleAuthor || s.CanOperate() }
-func (s session) CanOperate() bool { return s.Role == store.ConsoleOperator }
+func (s session) CanAuthor() bool           { return s.Role == store.ConsoleAuthor || s.CanOperate() }
+func (s session) CanOperate() bool          { return s.Role == store.ConsoleOperator || s.CanManageConnectors() }
+func (s session) CanManageConnectors() bool { return s.Role == store.ConsoleAdmin }
 
 func Handler(db *store.Store, logger *log.Logger, secureCookie bool) (http.Handler, error) {
 	templates, err := template.New("layout").Funcs(template.FuncMap{
@@ -95,6 +96,7 @@ func Handler(db *store.Store, logger *log.Logger, secureCookie bool) (http.Handl
 	mux.HandleFunc("POST /retention/policy", s.protect(s.retentionPolicy))
 	mux.HandleFunc("POST /retention/cleanup", s.protect(s.retentionCleanup))
 	s.registerProcessPages(mux)
+	s.registerConnectorPages(mux)
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "+

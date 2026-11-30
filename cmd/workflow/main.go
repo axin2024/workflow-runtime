@@ -30,7 +30,7 @@ func main() {
 
 func longRunningCommand(name string) bool {
 	switch name {
-	case "scheduler", "worker-api", "worker", "console", "demo-worker", "callback-dispatch":
+	case "scheduler", "worker-api", "worker", "console", "demo-worker", "callback-dispatch", "connector-dispatch":
 		return true
 	default:
 		return false
@@ -49,6 +49,7 @@ const usage = `Usage:
   workflow trigger-grant WORKSPACE DAG ACTOR
   workflow trigger-revoke WORKSPACE DAG ACTOR
   workflow callback-dispatch [--once] [--interval DURATION] WORKSPACE DAG ACTOR
+  workflow connector-dispatch [--once] [--interval DURATION]
   workflow callback-status WORKSPACE DAG ACTOR RUN_ID
   workflow run WORKSPACE ID
   workflow run-cancel [--grace-seconds N] WORKSPACE ID KEY REASON
@@ -71,7 +72,7 @@ const usage = `Usage:
   workflow workspace-quota-get WORKSPACE
   workflow queue-quota-put WORKSPACE QUEUE EXPECTED_GENERATION SLOTS|unlimited [POOL]
   workflow queue-quota-get WORKSPACE QUEUE
-  workflow console-grant WORKSPACE ACTOR author|operator|viewer
+  workflow console-grant WORKSPACE ACTOR author|operator|viewer|admin
   workflow console-revoke WORKSPACE ACTOR
   workflow process-check WORKSPACE DEFINITION.json
   workflow process-publish WORKSPACE KEY BASE_REVISION DEFINITION.json
@@ -105,6 +106,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return runWorkerAPI(ctx, args[1:])
 	case "callback-dispatch":
 		return runCallbackDispatch(ctx, args[1:], out)
+	case "connector-dispatch":
+		return runConnectorDispatch(ctx, args[1:], out)
 	case "console":
 		return runConsole(ctx, args[1:])
 	case "validate":
