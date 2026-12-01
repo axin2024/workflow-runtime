@@ -20,6 +20,7 @@ const (
 	Timer    = "timer"
 	Action   = "action"
 	Children = "children"
+	Branch   = "branch"
 	End      = "end"
 )
 
@@ -35,21 +36,47 @@ type Definition struct {
 }
 
 type Step struct {
-	Key           string         `json:"key"`
-	Kind          string         `json:"kind"`
-	Next          string         `json:"next,omitempty"`
-	OnTimeout     string         `json:"on_timeout,omitempty"`
-	OnFailure     string         `json:"on_failure,omitempty"`
-	AfterSeconds  int            `json:"after_seconds,omitempty"`
-	SignalKind    string         `json:"signal_kind,omitempty"`
-	Role          string         `json:"role,omitempty"`
-	Operation     string         `json:"operation,omitempty"`
-	Compensation  string         `json:"compensation,omitempty"`
-	Connector     *ActionBinding `json:"connector,omitempty"`
-	Children      []Child        `json:"children,omitempty"`
-	Successes     int            `json:"successes,omitempty"`
-	CancelWaiting bool           `json:"cancel_waiting_children,omitempty"`
-	Result        string         `json:"result,omitempty"`
+	Key           string           `json:"key"`
+	Kind          string           `json:"kind"`
+	Next          string           `json:"next,omitempty"`
+	OnTimeout     string           `json:"on_timeout,omitempty"`
+	OnFailure     string           `json:"on_failure,omitempty"`
+	AfterSeconds  int              `json:"after_seconds,omitempty"`
+	SignalKind    string           `json:"signal_kind,omitempty"`
+	Role          string           `json:"role,omitempty"`
+	Operation     string           `json:"operation,omitempty"`
+	Compensation  string           `json:"compensation,omitempty"`
+	Connector     *ActionBinding   `json:"connector,omitempty"`
+	Children      []Child          `json:"children,omitempty"`
+	Successes     int              `json:"successes,omitempty"`
+	CancelWaiting bool             `json:"cancel_waiting_children,omitempty"`
+	Result        string           `json:"result,omitempty"`
+	Condition     *AmountCondition `json:"condition,omitempty"`
+}
+
+// Values are whole units in both the input and definition, e.g. cents for money.
+type AmountCondition struct {
+	Field   string `json:"field"`
+	AtLeast int64  `json:"at_least"`
+}
+
+func (s Step) BranchExit(input json.RawMessage) (string, bool) {
+	if s.Condition == nil {
+		return "", false
+	}
+	var values map[string]json.RawMessage
+	if json.Unmarshal(input, &values) != nil {
+		return "", false
+	}
+	raw := values[s.Condition.Field]
+	var amount int64
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &amount) != nil {
+		return "", false
+	}
+	if amount >= s.Condition.AtLeast {
+		return s.Next, true
+	}
+	return s.OnFailure, true
 }
 
 type Child struct {
@@ -146,10 +173,17 @@ func (d Definition) Validate() []Diagnostic {
 			}
 		}
 		validWait := step.AfterSeconds > 0 && step.AfterSeconds <= MaxWaitSeconds
+		if step.Condition != nil && step.Kind != Branch {
+			report(path+".condition", "condition_requires_branch")
+		}
 		if step.Connector != nil && (step.Kind != Action || !step.Connector.Valid()) {
 			report(path+".connector", "invalid_action_connector")
 		}
 		switch step.Kind {
+		case Branch:
+			if step.Condition == nil || !ValidKey(step.Condition.Field) || step.Next == "" || step.OnFailure == "" || step.Next == step.OnFailure || step.OnTimeout != "" {
+				report(path, "branch_requires_integer_condition_and_two_exits")
+			}
 		case Signal, Approval:
 			if step.Next == "" || step.OnTimeout == "" || !validWait {
 				report(path, "wait_requires_success_and_timeout")

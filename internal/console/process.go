@@ -15,6 +15,7 @@ import (
 )
 
 type processPage struct {
+	Collections []store.ProcessCollection
 	Definitions []store.ProcessSummary
 	Version     *store.ProcessVersion
 	Runs        []store.ProcessRun
@@ -23,6 +24,8 @@ type processPage struct {
 	Actions     []store.ProcessAction
 	Diagnostics []process.Diagnostic
 	Migration   *store.ProcessMigration
+	Trial       *store.ProcessTrial
+	WaveAudit   *store.WaveAudit
 	Preview     bool
 	Key         string
 	Expected    int
@@ -39,6 +42,7 @@ func (s server) registerProcessPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /process-instances/{id}/report.json", s.protect(s.processInstance))
 	mux.HandleFunc("POST /process-instances/{id}/cancel", s.protect(s.processCancel))
 	mux.HandleFunc("GET /process-instances/{id}/signals", s.protect(s.processSignal))
+	mux.HandleFunc("POST /process-instances/{id}/signals", s.protect(s.processSignalSubmit))
 	mux.HandleFunc("GET /process-tasks", s.protect(s.processTasks))
 	mux.HandleFunc("POST /process-tasks/{id}", s.protect(s.processTaskChange))
 	mux.HandleFunc("POST /process-actions/{id}/resolve", s.protect(s.processActionResolve))
@@ -46,6 +50,11 @@ func (s server) registerProcessPages(mux *http.ServeMux) {
 	mux.HandleFunc("POST /process-migrations", s.protect(s.processMigrationPreview))
 	mux.HandleFunc("GET /process-migrations/{id}", s.protect(s.processMigrationDetail))
 	mux.HandleFunc("POST /process-migrations/{id}", s.protect(s.processMigrationApply))
+	mux.HandleFunc("GET /process-trials", s.protect(s.processTrialEditor))
+	mux.HandleFunc("POST /process-trials", s.protect(s.processTrialFreeze))
+	mux.HandleFunc("GET /process-trials/{id}", s.protect(s.processTrialDetail))
+	mux.HandleFunc("POST /process-migrations/{id}/waves", s.protect(s.processWave))
+	mux.HandleFunc("GET /process-migrations/{id}/audit.json", s.protect(s.processWaveExport))
 }
 
 func processScreen(auth session, title, section string) page {

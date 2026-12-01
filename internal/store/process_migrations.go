@@ -20,17 +20,20 @@ type ProcessMigrationSpec struct {
 	Target  int               `json:"target_revision"`
 	Runs    []int64           `json:"run_ids"`
 	Mapping map[string]string `json:"mapping"`
+	Policy  *MigrationPolicy  `json:"policy,omitempty"`
 }
 
 type ProcessMigrationItem struct {
-	Run        int64   `json:"run_id"`
-	OldWait    *int64  `json:"old_wait_id,omitempty"`
-	NewWait    *int64  `json:"new_wait_id,omitempty"`
-	Transition *uint64 `json:"observed_transition,omitempty"`
-	OldStep    string  `json:"source_step,omitempty"`
-	NewStep    string  `json:"target_step,omitempty"`
-	State      string  `json:"status"`
-	Reason     string  `json:"reason,omitempty"`
+	Run        int64      `json:"run_id"`
+	OldWait    *int64     `json:"old_wait_id,omitempty"`
+	NewWait    *int64     `json:"new_wait_id,omitempty"`
+	Transition *uint64    `json:"observed_transition,omitempty"`
+	OldStep    string     `json:"source_step,omitempty"`
+	NewStep    string     `json:"target_step,omitempty"`
+	State      string     `json:"status"`
+	Reason     string     `json:"reason,omitempty"`
+	Deadline   *time.Time `json:"original_deadline,omitempty"`
+	Reversed   *time.Time `json:"reversed_at,omitempty"`
 }
 
 type ProcessMigration struct {
@@ -45,6 +48,9 @@ type ProcessMigration struct {
 	ApplyAt   *time.Time             `json:"applied_at,omitempty"`
 	Items     []ProcessMigrationItem `json:"instances"`
 	Skipped   []int64                `json:"skipped_instances"`
+	Staged    bool                   `json:"staged,omitempty"`
+	WaveState string                 `json:"wave_state,omitempty"`
+	Policy    *MigrationPolicy       `json:"policy,omitempty"`
 	process   int64
 	digest    []byte
 }
@@ -80,6 +86,9 @@ func (s *Store) PreviewProcessMigration(ctx context.Context, scope Scope, reques
 	input, err := processMigrationSpec(spec)
 	if err != nil {
 		return out, err
+	}
+	if input.Policy != nil && !input.Policy.valid(input.Mapping) {
+		return out, ErrInvalidProcess
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -123,14 +132,28 @@ func (s *Store) PreviewProcessMigration(ctx context.Context, scope Scope, reques
 		return out, err
 	}
 	if created == 1 {
+		if input.Policy != nil {
+			policy, err := json.Marshal(input.Policy)
+			if err != nil {
+				return out, err
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE process_migration_batches SET staged=1,policy=? WHERE workspace_id=? AND id=?", policy, workspace, id); err != nil {
+				return out, err
+			}
+		}
 		for _, run := range input.Runs {
 			item, err := previewProcessMigrationItem(ctx, tx, workspace, run, source, target, input.Mapping)
 			if err != nil {
 				return out, err
 			}
+			if input.Policy != nil {
+				if err = checkMigrationInputs(ctx, tx, workspace, &item, source, target, *input.Policy); err != nil {
+					return out, err
+				}
+			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO process_migration_targets
-				(workspace_id,migration_id,run_id,observed_wait_id,observed_transition,source_step,target_step,status,reason)
-				VALUES (?,?,?,?,?,?,?,?,?)`, workspace, id, item.Run, item.OldWait, item.Transition, item.OldStep, item.NewStep, item.State, item.Reason)
+				(workspace_id,migration_id,run_id,observed_wait_id,observed_transition,source_step,target_step,status,reason,original_deadline)
+				VALUES (?,?,?,?,?,?,?,?,?,?)`, workspace, id, item.Run, item.OldWait, item.Transition, item.OldStep, item.NewStep, item.State, item.Reason, item.Deadline)
 			if err != nil {
 				return out, err
 			}
@@ -170,6 +193,7 @@ func previewProcessMigrationItem(ctx context.Context, tx *sql.Tx, workspace, id 
 		return item, nil
 	}
 	item.OldWait, item.Transition, item.OldStep = &wait.ID, &run.Transition, wait.Step
+	item.Deadline = &wait.Deadline
 	item.NewStep = mapping[wait.Step]
 	if item.NewStep == "" {
 		item.Reason = "missing_mapping"
@@ -214,6 +238,9 @@ func (s *Store) processMigration(ctx context.Context, scope Scope, id int64, app
 	if !apply || out.ApplyAt != nil {
 		return out, tx.Commit()
 	}
+	if out.Staged {
+		return out, ErrProcessConflict
+	}
 	target, err := loadProcessVersion(ctx, tx, workspace, out.Process, out.Target)
 	if err != nil {
 		return out, err
@@ -241,14 +268,14 @@ func (s *Store) processMigration(ctx context.Context, scope Scope, id int64, app
 func loadProcessMigration(ctx context.Context, tx *sql.Tx, workspace, id int64, lock bool) (ProcessMigration, error) {
 	var out ProcessMigration
 	query := `SELECT b.id,b.process_id,n.process_key,b.source_rev,b.target_rev,b.mapping,b.previewed_by,b.previewed_at,
-		b.applied_by,b.applied_at,b.digest FROM process_migration_batches b
+		b.applied_by,b.applied_at,b.digest,b.staged,b.wave_state,b.policy FROM process_migration_batches b
 		JOIN process_names n ON n.workspace_id=b.workspace_id AND n.id=b.process_id WHERE b.workspace_id=? AND b.id=?`
 	if lock {
 		query += " FOR UPDATE OF b"
 	}
-	var mapping []byte
+	var mapping, policy []byte
 	err := tx.QueryRowContext(ctx, query, workspace, id).Scan(&out.ID, &out.process, &out.Process, &out.Source, &out.Target,
-		&mapping, &out.PreviewBy, &out.PreviewAt, &out.ApplyBy, &out.ApplyAt, &out.digest)
+		&mapping, &out.PreviewBy, &out.PreviewAt, &out.ApplyBy, &out.ApplyAt, &out.digest, &out.Staged, &out.WaveState, &policy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -258,7 +285,12 @@ func loadProcessMigration(ctx context.Context, tx *sql.Tx, workspace, id int64, 
 	if err := json.Unmarshal(mapping, &out.Mapping); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT run_id,observed_wait_id,new_wait_id,observed_transition,source_step,target_step,status,reason
+	if len(policy) > 0 {
+		if err = json.Unmarshal(policy, &out.Policy); err != nil {
+			return out, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT run_id,observed_wait_id,new_wait_id,observed_transition,source_step,target_step,status,reason,original_deadline,reversed_at
 		FROM process_migration_targets WHERE workspace_id=? AND migration_id=? ORDER BY run_id`, workspace, id)
 	if err != nil {
 		return out, err
@@ -267,7 +299,7 @@ func loadProcessMigration(ctx context.Context, tx *sql.Tx, workspace, id int64, 
 	out.Items, out.Skipped = []ProcessMigrationItem{}, []int64{}
 	for rows.Next() {
 		var item ProcessMigrationItem
-		if err = rows.Scan(&item.Run, &item.OldWait, &item.NewWait, &item.Transition, &item.OldStep, &item.NewStep, &item.State, &item.Reason); err != nil {
+		if err = rows.Scan(&item.Run, &item.OldWait, &item.NewWait, &item.Transition, &item.OldStep, &item.NewStep, &item.State, &item.Reason, &item.Deadline, &item.Reversed); err != nil {
 			return out, err
 		}
 		out.Items = append(out.Items, item)

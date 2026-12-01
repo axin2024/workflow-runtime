@@ -1,0 +1,17 @@
+{{define "process-trial-editor"}}
+<a class="back" href="/processes">← 业务流程</a><header class="page-head"><h1>历史样本试跑</h1></header>
+<section class="panel padded"><form method="post" action="/process-trials" class="form-stack">
+<input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><input type="hidden" name="request" value="{{.RequestKey}}-trial">
+<label>流程键<input name="process" required></label><div class="fields"><label>来源版本<input name="source" type="number" min="1" required></label><label>对照版本<input name="target" type="number" min="2" required></label></div>
+<label>历史终态<select name="status"><option value="failed">失败</option><option value="succeeded">成功</option><option value="cancelled">已取消</option></select></label>
+<label>异常节点（选填）<input name="step"></label><label>最多样本数<input name="limit" type="number" min="1" max="100" value="20" required></label>
+<label>脱敏字段（顶层字段名，用逗号分隔）<input name="redact"></label><button class="primary">冻结样本并对照</button></form></section>
+<section class="panel padded"><h2>最近冻结的样本集</h2>{{range .Processes.Collections}}<p><a href="/process-trials/{{.ID}}">样本集 #{{.ID}} · {{.Process}} · v{{.Source}} → v{{.Target}}</a> · {{.Actor}}</p>{{else}}<p>尚无冻结样本。</p>{{end}}</section>{{end}}
+
+{{define "trial-trace"}}<ol>{{range .}}<li><strong>{{.Step}}</strong> · {{.Kind}} · {{.Result}}{{if .Exit}} → {{.Exit}}{{end}}{{if .WaitSeconds}} · 等待 {{.WaitSeconds}} 秒{{end}}{{with .Operation}} · {{.}}{{end}}{{with .Receipt}} · 回执 {{.}}{{end}}</li>{{end}}</ol>{{end}}
+{{define "process-trial"}}
+{{$trial:=.Processes.Trial}}<a class="back" href="/process-trials">← 选取历史样本</a>
+<header class="page-head"><h1>历史样本集 #{{$trial.ID}}</h1></header><section class="panel padded"><p>{{$trial.Process}} · 冻结人 {{$trial.Actor}}</p>
+<p>冻结 {{len $trial.Cases}} 例 · 路径变化 {{$trial.Differences}} 例</p>
+{{range $trial.Cases}}<details><summary>实例 #{{.Run}} · {{if .Changed}}路径变化{{else}}路径一致{{end}}</summary><div class="fields"><div><h3>原版 v{{$trial.Source}}</h3>{{template "trial-trace" .Source}}</div><div><h3>新版 v{{$trial.Target}}</h3>{{template "trial-trace" .Target}}</div></div></details>{{else}}<p>没有符合条件的历史记录。可返回调整终态、节点或来源版本。</p>{{end}}
+</section>{{if .Auth.CanOperate}}<a class="button secondary" href="/process-migrations">规划在途迁移</a>{{end}}{{end}}

@@ -203,3 +203,5 @@ pre { max-height: 27rem; max-width: 100%; overflow: auto; background: #f1f2fa; b
   .node-detail > summary .subtle { display: none; }
 }
 @media (max-width: 465px) { .compare-grid, .editor-fields { grid-template-columns: minmax(0,1fr); } }
+.fields ol, .panel details > p { overflow-wrap: anywhere; }
+.fields > div { min-width: 0; }

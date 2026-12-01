@@ -41,7 +41,7 @@ type ProcessRun struct {
 	inputDigest   []byte
 }
 
-const processRunColumns = `r.id,n.process_key,r.definition_rev,r.start_revision,r.business_key,r.input,r.actor,r.status,r.step_key,
+const processRunColumns = `r.id,n.process_key,r.definition_rev,r.start_revision,r.business_key,COALESCE(r.migration_input,r.input),r.actor,r.status,r.step_key,
 	r.transition_rev,r.started_at,r.updated_at,r.workspace_id,r.process_id,r.input_digest`
 
 func readProcessRun(row interface{ Scan(...any) error }) (ProcessRun, error) {
@@ -157,6 +157,13 @@ func startProcessInTx(ctx context.Context, tx *sql.Tx, workspace int64, actor, k
 		}
 		return out, nil
 	}
+	for _, step := range version.Definition.Steps {
+		if step.Kind == process.Branch {
+			if _, valid := step.BranchExit(input); !valid {
+				return out, &ProcessFieldError{Field: step.Condition.Field}
+			}
+		}
+	}
 	if err = processEvent(ctx, tx, out, actor, "run_started", business, map[string]string{"step": out.Step}); err != nil {
 		return out, err
 	}
@@ -184,6 +191,17 @@ func enterProcessStep(ctx context.Context, tx *sql.Tx, run *ProcessRun, definiti
 	}
 	run.Status = "running"
 	switch step.Kind {
+	case process.Branch:
+		exit, ok := step.BranchExit(run.Input)
+		if !ok {
+			return ErrInvalidProcess
+		}
+		if err := processEvent(ctx, tx, *run, "scheduler", "branch_selected", "", map[string]string{"step": step.Key, "field": step.Condition.Field, "exit": exit}); err != nil {
+			return err
+		}
+		run.Step = exit
+		run.Transition++
+		return enterProcessStep(ctx, tx, run, definition)
 	case process.Signal, process.Approval, process.Timer, process.Children:
 		run.Status = "waiting"
 	case process.End:

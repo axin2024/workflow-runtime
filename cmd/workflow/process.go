@@ -30,6 +30,56 @@ func runProcessCommand(ctx context.Context, args []string, dsn string, scope sto
 
 func processCommand(ctx context.Context, db *store.Store, args []string, scope store.Scope) (any, error) {
 	switch args[0] {
+	case "process-trial-freeze":
+		if len(args) != 4 {
+			break
+		}
+		raw, err := readSample(args[3])
+		if err != nil {
+			return nil, err
+		}
+		var f store.TrialFilter
+		if err = json.Unmarshal(raw, &f); err != nil {
+			return nil, err
+		}
+		id, err := db.FreezeProcessTrial(ctx, scope, args[2], f)
+		if err != nil {
+			return nil, err
+		}
+		return db.ProcessTrial(ctx, scope, id)
+	case "process-migration-wave":
+		if len(args) < 5 {
+			break
+		}
+		id, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		var runs []int64
+		for _, item := range args[5:] {
+			run, err := strconv.ParseInt(item, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			runs = append(runs, run)
+		}
+		return db.MigrationWave(ctx, scope, id, args[3], args[4], runs)
+	case "process-migration-audit":
+		if len(args) < 3 || len(args) > 4 {
+			break
+		}
+		id, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		var run int64
+		if len(args) == 4 {
+			run, err = strconv.ParseInt(args[3], 10, 64)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return db.ProcessWaveAudit(ctx, scope, id, run)
 	case "process-check":
 		if len(args) != 3 {
 			break

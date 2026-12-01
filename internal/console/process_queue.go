@@ -63,11 +63,17 @@ func (s server) processActionResolve(w http.ResponseWriter, r *http.Request, aut
 	redirectProcessInstance(w, r, action.Run)
 }
 
-func (s server) processMigrationEditor(w http.ResponseWriter, _ *http.Request, auth session) {
+func (s server) processMigrationEditor(w http.ResponseWriter, r *http.Request, auth session) {
 	if !requireRole(w, auth.CanOperate()) {
 		return
 	}
 	data := processScreen(auth, "迁移预演", "process-migration-editor")
+	recent, err := s.db.RecentProcessCollections(r.Context(), auth.Scope, false)
+	if err != nil {
+		s.processProblem(w, r, err)
+		return
+	}
+	data.Processes.Collections = recent
 	s.render(w, http.StatusOK, data)
 }
 
@@ -76,6 +82,13 @@ func (s server) processMigrationPreview(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	input := store.ProcessMigrationSpec{Process: strings.TrimSpace(r.PostFormValue("process"))}
+	if r.PostFormValue("staged") == "1" {
+		input.Policy = &store.MigrationPolicy{}
+		if json.Unmarshal([]byte(r.PostFormValue("policy")), input.Policy) != nil {
+			s.processProblem(w, r, store.ErrInvalidProcess)
+			return
+		}
+	}
 	var err error
 	input.Source, err = processNumber(r.PostFormValue("source_revision"))
 	if err != nil {
@@ -118,6 +131,14 @@ func (s server) processMigrationDetail(w http.ResponseWriter, r *http.Request, a
 	}
 	data := processScreen(auth, "迁移批次", "process-migration")
 	data.Processes.Migration = &batch
+	if batch.Staged {
+		audit, err := s.db.ProcessWaveAudit(r.Context(), auth.Scope, id, 0)
+		if err != nil {
+			s.processProblem(w, r, err)
+			return
+		}
+		data.Processes.WaveAudit = &audit
+	}
 	s.render(w, http.StatusOK, data)
 }
 

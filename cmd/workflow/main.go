@@ -84,6 +84,9 @@ const usage = `Usage:
   workflow process-connector-revoke WORKSPACE KEY ACTOR [OPERATION]
   workflow process-migration-preview WORKSPACE REQUEST_KEY MANIFEST.json
   workflow process-migration-apply WORKSPACE MIGRATION_ID
+  workflow process-trial-freeze WORKSPACE REQUEST_KEY FILTER.json
+  workflow process-migration-wave WORKSPACE MIGRATION_ID REQUEST_KEY apply|reverse|pause|resume|stop [RUN_ID ...]
+  workflow process-migration-audit WORKSPACE MIGRATION_ID [RUN_ID]
   workflow process-intake WORKSPACE open|paused
   workflow process-drain WORKSPACE [AFTER_RUN_ID]
   workflow console [--listen 127.0.0.1:8081] [--secure-cookie]

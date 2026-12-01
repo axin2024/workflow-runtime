@@ -56,6 +56,12 @@
   </div>{{end}}
 </section>{{end}}
 <section class="panel" id="signals" data-process-signals><div class="panel-head"><h2>信号收件箱</h2></div>
+  {{if and .Auth.CanOperate (eq $run.Status "waiting")}}<details class="padded"><summary>提交实例信号</summary>
+  <form method="post" action="/process-instances/{{$run.ID}}/signals" class="form-stack">
+  <input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><input type="hidden" name="request" value="{{.RequestKey}}-signal">
+  <label>业务关联号<input required name="correlation" value="{{$run.Business}}"></label>
+  <label>提交事件号<input required name="event" maxlength="128"></label><label>信号类型<input required name="kind" maxlength="64"></label>
+  <label>信号内容 JSON<textarea name="payload" required>{}</textarea></label><button class="primary">提交信号</button></form></details>{{end}}
   <form method="get" action="/process-instances/{{$run.ID}}/signals" class="padded fields" data-process-signal-search>
     <label>关联键<input name="correlation" maxlength="128"></label>
     <label>原事件号<input name="event" maxlength="128"></label><div><button class="secondary">查找信号回执</button></div>

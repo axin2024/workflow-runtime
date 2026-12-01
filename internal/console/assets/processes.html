@@ -1,6 +1,7 @@
 {{define "process-home"}}
 <header class="page-head"><h1>业务流程</h1><div class="actions">
   {{if .Auth.CanOperate}}<a href="/process-migrations" class="button secondary">迁移预演</a>{{end}}
+  {{if .Auth.CanAuthor}}<a href="/process-trials" class="button secondary">历史样本试跑</a>{{end}}
   {{if .Auth.CanAuthor}}<a href="/process-designer" class="button primary">创建流程</a>{{end}}
 </div></header>
 <section class="panel"><div class="panel-head"><h2>已发布定义</h2></div>

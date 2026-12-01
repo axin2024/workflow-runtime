@@ -8,17 +8,32 @@
   <label>目标版本<input type="number" name="target_revision" min="2" required></label></div>
   <label>实例编号<textarea name="runs" rows="3" required placeholder="用逗号或换行分隔，每批最多 100 个实例"></textarea></label>
   <label>等待点映射 JSON<textarea name="mapping" rows="4" required>{}</textarea></label>
+  <label><input name="staged" type="checkbox" value="1">按冻结名单分批执行</label>
+  <label>分批策略 JSON<textarea name="policy" rows="3">{"timer":"keep_deadline","variables":{},"required":[],"reverse":{}}</textarea></label>
+  <small>variables 将目标字段映射到来源字段，required 列出必填字段。reverse 填写审核通过的目标等待点到原等待点映射。保留原定时截止。</small>
   <div class="actions"><button class="primary">预演迁移</button></div>
 </form></section>
+<section class="panel padded"><h2>最近迁移批次</h2>{{range .Processes.Collections}}<p><a href="/process-migrations/{{.ID}}">批次 #{{.ID}} · {{.Process}} · v{{.Source}} → v{{.Target}}</a> · {{.Actor}}</p>{{else}}<p>尚无迁移批次。</p>{{end}}</section>
 {{end}}
 
 {{define "process-migration"}}
 {{$batch := .Processes.Migration}}
 <a class="back" href="/process-migrations">← 迁移预演</a>
 <header class="page-head"><div><h1>迁移批次 #{{$batch.ID}}</h1><p>{{$batch.Process}}</p></div>
-{{if not $batch.ApplyAt}}<form method="post" action="/process-migrations/{{$batch.ID}}">
+{{if and (not $batch.Staged) (not $batch.ApplyAt)}}<form method="post" action="/process-migrations/{{$batch.ID}}">
   <input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><button class="primary">执行本批迁移</button>
 </form>{{end}}</header>
+{{if $batch.Staged}}<section class="panel padded"><h2>分批执行</h2><p>批次状态 · {{$batch.WaveState}}</p>
+<form method="post" action="/process-migrations/{{$batch.ID}}/waves" class="form-stack">
+<input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><input type="hidden" name="request" value="{{.RequestKey}}-wave">
+<label>本轮办理的实例编号<input name="runs" placeholder="用逗号分隔"></label>
+<div class="actions"><button name="command" value="apply" class="primary">迁移所选实例</button><button name="command" value="reverse">恢复原等待点</button></div></form>
+<form method="post" action="/process-migrations/{{$batch.ID}}/waves"><input type="hidden" name="csrf" value="{{.Auth.CSRF}}"><input type="hidden" name="request" value="{{.RequestKey}}-control">
+<div class="actions">{{if eq $batch.WaveState "open"}}<button name="command" value="pause">暂停批次</button>{{end}}{{if eq $batch.WaveState "paused"}}<button name="command" value="resume">继续批次</button>{{end}}{{if or (eq $batch.WaveState "open") (eq $batch.WaveState "paused")}}<button name="command" value="stop">停止余项</button>{{end}}</div></form>
+<a href="/process-migrations/{{$batch.ID}}/audit.json">下载批次审计 JSON</a></section>
+<section class="panel padded"><h2>逐笔处置</h2>{{range .Processes.WaveAudit.Items}}<details><summary>实例 #{{.Run}} · {{.Restoration}}</summary>
+{{with .Deadline}}<p>原截止 {{.UTC}}</p>{{end}}{{range .History}}<p>{{.Step}} · {{.Kind}} · {{.Status}} {{.Operation}} {{.Receipt}}</p>{{end}}
+<a href="/process-instances/{{.Run}}">查看实例与处置动作</a> · <a href="/process-migrations/{{$batch.ID}}/audit.json?run={{.Run}}">下载实例审计</a></details>{{end}}</section>{{end}}
 <dl class="panel run-summary migration-versions" aria-label="迁移版本">
   <div><dt>原版本</dt><dd><a href="/processes/{{$batch.Process}}?revision={{$batch.Source}}">v{{$batch.Source}}</a></dd></div>
   <div><dt>目标版本</dt><dd><a href="/processes/{{$batch.Process}}?revision={{$batch.Target}}">v{{$batch.Target}}</a></dd></div>

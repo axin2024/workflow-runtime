@@ -209,7 +209,7 @@ for (const graph of document.querySelectorAll('[data-graph-workbench]')) {
 
 const signalSection = document.querySelector('[data-process-signals]')
 if (signalSection) {
-  const form = signalSection.querySelector('form')
+  const form = signalSection.querySelector('[data-process-signal-search]')
   const notice = signalSection.querySelector('[data-process-signal-status]')
   const receipt = signalSection.querySelector('[data-process-signal-receipt]')
   const values = receipt.querySelector('[data-process-signal-fields]')
